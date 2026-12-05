@@ -1,5 +1,5 @@
 // @ to tag an agent in a comment, the way people mention a colleague in Word,
-// Google Docs or Slack (Orlando, 2026-11-09: "I want to be able to @ tag agents
+// Google Docs or Slack (the owner, 2026-11-09: "I want to be able to @ tag agents
 // in the comments. I don't see a list of agents popping up when I enter @.").
 // Each test runs the real app, hidden, on a throwaway document and data folder.
 import { test, expect, type Locator, type Page } from "@playwright/test";
@@ -269,6 +269,56 @@ test("a name typed by hand counts: @claude is Claude, on a whole-document commen
   await expect.poll(() => storedTo(run!)).toEqual(["Claude"]);
 });
 
+test("with an agent's tag in the box, a run of typing after it is still one Undo step, however slowly it's typed (roadmap Batch 30, R29-2)", async () => {
+  // The tag's colour is drawn on a layer behind the box's words, drawn again as they change. Drawing it
+  // afresh took the layer's parts out of the page, and taking anything out ends the box's run of typing.
+  run = await openText(DOC);
+  const { page } = run;
+  await agentsOnDoc(run);
+  await startComment(page, "two people");
+  await page.keyboard.type("@claude ");
+  expect(await drawnTags(page)).toEqual(["@claude"]);
+  // A run of its own: the cursor moved away and back.
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowRight");
+  const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await frames();
+  for (const letter of "abcd") {
+    await page.keyboard.type(letter);
+    await frames();
+  }
+  await expect(newBox(page)).toHaveValue("@claude abcd");
+  expect(await drawnTags(page)).toEqual(["@claude"]);
+  await page.keyboard.press("Meta+z");
+  await expect(newBox(page)).toHaveValue("@claude ");
+});
+
+test("a run of typing that clears the line under the box is still one Undo step (roadmap Batch 30, R29-3)", async () => {
+  // The line under the box ("Goes to Claude only...") goes once the second name stops being one. Emptying it
+  // used to take its words out of the page, which ends the box's run of typing.
+  run = await openText(DOC);
+  const { page } = run;
+  await agentsOnDoc(run);
+  await startComment(page, "two people");
+  await page.keyboard.type("@claude and @writer");
+  const note = draft(page).locator(".mention-note");
+  await expect(note).toHaveText(/^Goes to Claude only\./);
+  await expect(list(page)).toBeHidden(); // the name is whole
+  // A run of its own: the cursor moved away and back.
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowRight");
+  const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await frames();
+  for (const letter of "xy") {
+    await page.keyboard.type(letter);
+    await frames();
+  }
+  await expect(newBox(page)).toHaveValue("@claude and @writerxy");
+  await expect(note).toBeHidden();
+  await page.keyboard.press("Meta+z");
+  await expect(newBox(page)).toHaveValue("@claude and @writer");
+});
+
 test("an @ inside a word, such as an email address, doesn't open the list or make a tag", async () => {
   run = await openText(DOC);
   const { page } = run;
@@ -348,7 +398,7 @@ test("@ in a reply hands the comment to that agent; taking the tag out of it in 
   await expect.poll(() => storedTo(run!)).toEqual([null]);
 });
 
-// Orlando (2026-11-09): "keep a list of every recent agent we've seen in the app but distinguish between
+// The owner (2026-11-09): "keep a list of every recent agent we've seen in the app but distinguish between
 // ones that are currently active right now versus not active."
 test("an agent connected to Corillo shows as connected, with a dot, and the open list follows as its session ends and a new one starts", async () => {
   // Codex was seen 3 days ago, Gemini yesterday: neither is connected.

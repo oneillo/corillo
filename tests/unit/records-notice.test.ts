@@ -54,7 +54,6 @@ beforeEach(() => {
     historyHooks: { saved: () => {}, overwriting: () => {}, outside: () => {} },
     replaceRecent: () => {},
     picturesWait: () => {},
-    keepWaiting: () => {},
   });
 });
 

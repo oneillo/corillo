@@ -229,7 +229,7 @@ export interface Waiting {
 }
 
 /**
- * The status line when agents finish (Orlando, 2026-11-09: "a status update
+ * The status line when agents finish (the owner, 2026-11-09: "a status update
  * at the top saying the agent is done and document is back to you"), kept
  * short: who is done, then what waits in the Comments panel, for example
  * "Claude is done. Back to you." and "3 comments to read." `passes` are the

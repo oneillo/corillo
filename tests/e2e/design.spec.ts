@@ -347,7 +347,7 @@ function drawn(page: Page, selector: string): Promise<{ fill: string; edge: stri
   }, selector);
 }
 
-// Roadmap Batch 11, F-3 (Orlando, 2026-11-13: "dark mode just all kind of blending for me"). The planning
+// Roadmap Batch 11, F-3 (the owner, 2026-11-13: "dark mode just all kind of blending for me"). The planning
 // session's call, his to strike: an edge on everything you click, calmer lines between areas, a fill of
 // their own for buttons and for what floats, the side panels a step darker than the page.
 test("in dark, every surface stands apart from what's around it, what you click has an edge at 3 to 1, and the page's marks and pictures can be told apart", async () => {
@@ -506,7 +506,7 @@ test("a document back from Claude shows plainly on its tab, and a card's new dot
   await run.app.close();
 });
 
-// Orlando, 2026-11-09: one row at any width, with More for what doesn't fit.
+// The owner, 2026-11-09: one row at any width, with More for what doesn't fit.
 test("in the narrowest window, the toolbar, More and the menus inside it are readable, in light and dark", async () => {
   const run = await openText(DOC);
   const { page } = run;
@@ -531,7 +531,7 @@ test("in the narrowest window, the toolbar, More and the menus inside it are rea
   await run.app.close();
 });
 
-// Orlando, 2026-11-09: no Review mode; a status line when an agent is done,
+// The owner, 2026-11-09: no Review mode; a status line when an agent is done,
 // Resolve in words on every card, and the resolved count with Show and Hide.
 test("the line saying an agent is done, Resolve and Done on the cards, and the resolved count are readable, in light and dark", async () => {
   const run = await openText(DOC);
@@ -581,7 +581,7 @@ test("the line saying an agent is done, Resolve and Done on the cards, and the r
   await run.app.close();
 });
 
-// Orlando, 2026-11-09: Edit and Delete in a "⋯" menu, and the card in focus plain to see.
+// The owner, 2026-11-09: Edit and Delete in a "⋯" menu, and the card in focus plain to see.
 test("the card in focus, with its quote lit in its words' coral, and the \"⋯\" menu are readable, in light and dark, wide and narrow", async () => {
   const run = await openText(DOC);
   const { page } = run;
@@ -605,7 +605,7 @@ test("the card in focus, with its quote lit in its words' coral, and the \"⋯\"
   await run.app.close();
 });
 
-// Orlando, 2026-11-09: whose turn it is, without extra clicks.
+// The owner, 2026-11-09: whose turn it is, without extra clicks.
 test("whose turn it is is readable, in light and dark, wide and narrow: the editing line, and the status bar's turn in the agent's colour", async () => {
   const run = await openText(DOC);
   const { page } = run;
@@ -628,7 +628,7 @@ test("whose turn it is is readable, in light and dark, wide and narrow: the edit
   await run.app.close();
 });
 
-// Orlando, 2026-11-09: @ to tag an agent in a comment.
+// The owner, 2026-11-09: @ to tag an agent in a comment.
 test("an @ tag is readable in every agent's colour, in light and dark: in a posted comment, in the box while typing, and in the list", async () => {
   const run = await openText(DOC);
   const { page } = run;
@@ -713,7 +713,7 @@ function textOverMarks(page: Page) {
   });
 }
 
-// Orlando, 2026-11-09: comments in the Markdown view, marked in its text and its preview.
+// The owner, 2026-11-09: comments in the Markdown view, marked in its text and its preview.
 test("in the Markdown view, the comments' marks keep every word readable, in the text and the preview, in light and dark", async () => {
   const run = await openText(DOC);
   const { page } = run;
@@ -761,7 +761,7 @@ test("the Markdown text keeps the page's colour while Find is open, with comment
       expect(before).not.toBe("none");
       await page.keyboard.press("Meta+f");
       await page.getByRole("textbox", { name: "Find" }).fill("help");
-      await expect(page.locator(".doc:not([hidden]) .find-marks mark").first()).toBeVisible();
+      await expect(page.locator(".doc:not([hidden]) .find-marks mark.find-match").first()).toBeVisible();
       expect(await behindText(), scheme).toBe(before);
       // The comment's mark still shows, through Find's layer.
       if (withComment) {

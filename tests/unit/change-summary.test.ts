@@ -1,5 +1,5 @@
 // What an agent's change came to, in a few words (src/core/change-summary.ts):
-// History's change line and what agents read in list_versions. Orlando,
+// History's change line and what agents read in list_versions. The owner,
 // 2026-11-09: snippets like a lone comma or "it" tell him nothing.
 import { describe, expect, it } from "vitest";
 import { anchorIn } from "../../src/core/anchors";

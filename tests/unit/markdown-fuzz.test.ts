@@ -334,7 +334,7 @@ describe("random formatted text in a quote or list item of several paragraphs, o
   }
 });
 
-// Empty lines (Orlando, 2026-11-09: "An empty line in markdown doc should show
+// Empty lines (the owner, 2026-11-09: "An empty line in markdown doc should show
 // up as an empty line in word") ---------------------------------------------------------
 
 /**

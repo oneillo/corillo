@@ -317,7 +317,7 @@ describe("whole made-up documents built from those parts, seeded", () => {
  * definition above them", a known limit in markdown-fuzz.test.ts). No words
  * are lost, and the safety net lets it through: each block reads back alone
  * as it was. Whether the page should show the indented line inside the note
- * from the start is a reader question for Orlando's Later table.
+ * from the start is a reader question for the owner's Later table.
  */
 const DEFINITION_APART = "words typed between a note's definition and its indented line turn that line into code";
 

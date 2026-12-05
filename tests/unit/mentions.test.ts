@@ -1,4 +1,4 @@
-// @ to tag an agent in a comment (Orlando, 2026-11-09: "I want to be able to @
+// @ to tag an agent in a comment (the owner, 2026-11-09: "I want to be able to @
 // tag agents in the comments"). The rules behind the list and the tags, and
 // whom a tagged comment is for.
 import { describe, expect, it } from "vitest";
@@ -84,7 +84,7 @@ describe("what the list offers", () => {
     { name: "Claude", isDefault: true },
   ];
 
-  // Orlando (2026-11-09): "distinguish between ones that are currently active right now versus not active".
+  // The owner (2026-11-09): "distinguish between ones that are currently active right now versus not active".
   it("connected agents first (the document's own first, its default at the top), then the rest, most recently seen first", () => {
     const known = [
       { name: "Reviewer", connected: true },

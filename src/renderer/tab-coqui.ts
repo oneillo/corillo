@@ -1,5 +1,5 @@
 // A small coquí sits on a document's tab while an agent works on it, and hops
-// (roadmap Batch 9, item 13; Orlando: "Do we do any sort of animation when an
+// (roadmap Batch 9, item 13; the owner: "Do we do any sort of animation when an
 // agent is working on a tab? If not, can we do something cute on brand? Like
 // the Coqui hopping or something?").
 //

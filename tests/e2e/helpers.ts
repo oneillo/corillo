@@ -25,6 +25,26 @@ export const NO_GPU_DISK_CACHE = "--disable-gpu-shader-disk-cache";
 // The editor's selector, settle and selectText live in page-helpers.ts, which the real-agent trial imports too (C21-20).
 export { EDITOR, selectText, settle } from "./page-helpers";
 
+/**
+ * Find's highlights on the document's page (`root`: the tab in front's, by
+ * default), in the formatted view: the words of every match in the order they
+ * come, and of the current one. They're the browser's highlights, not parts of
+ * the page (roadmap Batch 30), so they're read from there.
+ */
+export function findMarks(page: Page, root = EDITOR): Promise<{ all: string[]; current: string[] }> {
+  return page.evaluate((selector) => {
+    const within = document.querySelector(selector);
+    const ranges = (name: string) =>
+      ([...((CSS.highlights.get(name) as Set<AbstractRange> | undefined) ?? [])] as Range[]).filter((r) => !!within?.contains(r.startContainer) && !r.collapsed);
+    const inOrder = (a: Range, b: Range) => a.compareBoundaryPoints(Range.START_TO_START, b);
+    const current = ranges("find-text-current");
+    return {
+      all: [...ranges("find-text"), ...current].sort(inOrder).map((r) => r.toString()),
+      current: current.map((r) => r.toString()),
+    };
+  }, root);
+}
+
 export interface Running {
   app: ElectronApplication;
   page: Page;

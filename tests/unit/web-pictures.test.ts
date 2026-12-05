@@ -92,7 +92,12 @@ describe("web pictures", () => {
     expect(drawn).not.toMatch(/shape\.png|label\.png|fill\.png/);
     expect(drawn).toContain("https://a.test/bare.png");
     expect(drawn.split(BLANK_PICTURE)).toHaveLength(4);
-    expect(withoutWaiting(code, () => false)).toEqual({ code, waiting: [] });
+    expect(withoutWaiting(code, () => false)).toEqual({
+      code,
+      waiting: [],
+      drawn: ["https://a.test/shape.png?q=offer to Acme", "https://a.test/label.png?a=1&b=2", "https://a.test/bare.png", "https://a.test/fill.png"],
+    });
+    expect(withoutWaiting(code, (a) => a !== "https://a.test/bare.png").drawn).toEqual(["https://a.test/bare.png"]);
     expect(diagramPictures("flowchart LR\n  A --> B")).toEqual([]);
   });
 

@@ -1,5 +1,5 @@
 // Choose between the agent's options with one click (roadmap Batch 3, item 2;
-// A-3, L-8; Orlando's decision D7: "Agents can attach up to three options to
+// A-3, L-8; the owner's decision D7: "Agents can attach up to three options to
 // a reply, and you apply one with a click"). The agent makes its best version
 // and offers the others as options; each shows as a button under its reply. A
 // click applies one as the person's own edit: one Undo takes it back, History
@@ -587,4 +587,47 @@ test("an option that changes a number marks it as one change, on the page and in
   const version = `${DOC} .version-view .ProseMirror`;
   await expect(page.locator(`${version} ins.diff-added`)).toHaveText(["about 1,800"]);
   await expect(page.locator(`${version} del.diff-removed`)).toHaveText(["1,840"]);
+});
+
+// The review of Batch 27, B27-2: an option Corillo tidies as it goes in (a
+// cleanup that adds a step of its own, as a note whose marker went is taken
+// out) is still written as the option wrote it, not in Corillo's own way. The cleanup here is the test's own, added to the page's
+// editor, as the option's own words can't count on one.
+test("an option Corillo tidies as it goes in is saved in the option's own style", async () => {
+  const PLAIN = "# Plan\n\n![chart](plan%20images/chart.png)\n\nThe budget is tight.\n\nEnd.\n";
+  run = await openText(PLAIN, { name: "plain.md" });
+  home = await run.app.evaluate(() => process.env.CORILLO_HOME ?? null);
+  const { page } = run;
+  await selectText(page, "End.");
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  await page.getByRole("textbox", { name: "New comment" }).fill("Stronger?");
+  await page.getByRole("button", { name: "Post" }).click();
+  const { session: claude } = await AgentSession.start(run.dataDir, "claude-code");
+  sessions.push(claude);
+  const id = /\[([0-9a-f]+)\] on /.exec(await claude.ok("take_document", { path: run.file }))![1];
+  const very = { label: "Very", edits: [{ find: "The budget is tight.", replace: "The budget is tight &amp; *very* real.\n\nTidy me." }] };
+  await claude.ok("reply_to_comment", { path: run.file, comment_id: id, text: "Or stronger?", options: [very] });
+  await claude.ok("finish_editing", { path: run.file });
+  // The cleanup: a paragraph that says "Tidy me." is taken out, in a step of its own.
+  await page.evaluate((selector) => {
+    const desc = (document.querySelector(`${selector} .picture`) as unknown as { pmViewDesc: { spec: { view: any } } }).pmViewDesc;
+    const view = desc.spec.view;
+    const Plugin = view.state.plugins[0].constructor;
+    const tidy = new Plugin({
+      appendTransaction(trs: any[], _before: any, state: any) {
+        if (!trs.some((tr) => tr.docChanged)) return null;
+        let at = -1;
+        let size = 0;
+        state.doc.forEach((node: any, offset: number) => {
+          if (node.textContent === "Tidy me.") [at, size] = [offset, node.nodeSize];
+        });
+        return at < 0 ? null : state.tr.delete(at, at + size);
+      },
+    });
+    view.updateState(view.state.reconfigure({ plugins: [...view.state.plugins, tidy] }));
+  }, EDITOR);
+  await option(page, "Very").click();
+  await expect(page.locator(EDITOR)).toContainText("The budget is tight & very real.");
+  await expect(page.locator(EDITOR)).not.toContainText("Tidy me.");
+  await expectFile(run, "# Plan\n\n![chart](plan%20images/chart.png)\n\nThe budget is tight &amp; *very* real.\n\nEnd.\n");
 });

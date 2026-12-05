@@ -1,7 +1,7 @@
-// The toolbar keeps to one row at any width (Orlando, 2026-11-09). As the
+// The toolbar keeps to one row at any width (the owner, 2026-11-09). As the
 // window narrows, first the named buttons show just their icons; then the
 // least used items move, one step at a time, into More (three dots right
-// after the writing buttons, beside most of what moves into it, Orlando
+// after the writing buttons, beside most of what moves into it, the owner
 // 2026-11-09), which lists them in toolbar order with their icons,
 // shortcuts and ticks. Each does there exactly what its button does: More
 // presses the button itself, so its state, greying out and action can't drift

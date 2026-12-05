@@ -1,4 +1,4 @@
-// Send to Claude (roadmap Batch 2, item 1; Orlando's decision D1: "Yes, if
+// Send to Claude (roadmap Batch 2, item 1; the owner's decision D1: "Yes, if
 // it can be done without agents polling and with several documents at once").
 // An agent that has put a document in front of the person waits on Corillo
 // at no cost; the person reviews in their own time and presses Send to

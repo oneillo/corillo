@@ -179,7 +179,7 @@ describe("a block dragged whole reads back as the page", () => {
     expect(shape(read)).toEqual(shape(page));
   });
 
-  // Whether such a drag should be refused instead is a decision for Orlando.
+  // Whether such a drag should be refused instead is a decision for the owner.
   it("an HTML comment the file never closed can't be closed for the person: it stays as the file had it", () => {
     const { text } = reordered("Intro.\n\n<!-- unclosed comment\n", (b) => [b[1], b[0]]);
     expect(text).toBe("<!-- unclosed comment\n\nIntro.\n");

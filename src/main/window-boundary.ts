@@ -78,21 +78,40 @@ export { PLAIN_NAME };
 const leftOut = (name: string) =>
   name === "cookie" || name === "accept-language" || name === "referer" || name === "user-agent" || name.startsWith("sec-ch-") || name === "sec-fetch-storage-access";
 
+/** Requests let through that a site may send on elsewhere (a redirect), by their id, until they end. At most this many are kept. */
+const FOLLOWED_MOST = 500;
+
 /**
  * Once the app is ready: the windows (the document window, Help, About and
  * Connect share the app's main session) ask the web for a picture as the
  * export's own fetch does (export.ts, webPicture): with no cookies, sent or
  * kept, and a plain name, so a site learns the picture's address and nothing
- * else about the person or the Mac (roadmap Batch 18, item 1). And never
- * for an address that waits for the person to show it (`waits`), whatever in
- * a window asks for it: a backstop behind the page's own markers (the review
- * of Batch 18, R18-2).
+ * else about the person or the Mac (roadmap Batch 18, item 1). And only for
+ * what `mayLoad` lets through (waiting-pictures.ts): from a page, an address
+ * he showed or one the window said it was drawing and that doesn't wait;
+ * anything else a page asks for is refused, so a spelling no scan reads
+ * fails closed (the review of Batch 21, G21-1). The app's own requests
+ * (no page asked: his paste's pictures) go unless the address waits. A site
+ * that sends a request it let through on to another address is followed,
+ * unless that address waits.
  */
-export function plainWebRequests(waits: (url: string) => boolean = () => false): void {
+export function plainWebRequests(mayLoad: (url: string, fromPage: boolean) => boolean): void {
   const s = session.defaultSession;
   // Only what goes over the network: the page's own idea of its browser stays as it is, since the editor reads it.
   const web = { urls: ["https://*/*", "http://*/*", "wss://*/*", "ws://*/*"] };
-  s.webRequest.onBeforeRequest(web, (details, callback) => callback({ cancel: waits(details.url) }));
+  const followed = new Set<number>();
+  s.webRequest.onBeforeRequest(web, (details, callback) => {
+    const fromPage = details.webContentsId !== undefined && !followed.has(details.id);
+    const go = mayLoad(details.url, fromPage);
+    if (go && fromPage) {
+      followed.add(details.id);
+      if (followed.size > FOLLOWED_MOST) followed.delete(followed.values().next().value!);
+    }
+    callback({ cancel: !go });
+  });
+  const ended = (details: { id: number }) => followed.delete(details.id);
+  s.webRequest.onCompleted(web, ended);
+  s.webRequest.onErrorOccurred(web, ended);
   s.webRequest.onBeforeSendHeaders(web, (details, callback) => {
     const requestHeaders: Record<string, string> = { "User-Agent": PLAIN_NAME };
     for (const [name, value] of Object.entries(details.requestHeaders)) if (!leftOut(name.toLowerCase())) requestHeaders[name] = value;

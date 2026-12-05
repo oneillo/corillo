@@ -6,7 +6,7 @@ Every direct dependency and its licence. `npm run licences` checks everything th
 
 | Package | Licence | What it's for |
 |---|---|---|
-| electron | MIT | The app shell. Includes Chromium, which carries some LGPL and MPL-2.0 parts (FFmpeg, WebKit-derived code, NSS, Hunspell), approved as "Chromium as Electron ships it, with its notices" (Orlando, 2026-11-17, widening his approval of 2026-11-08 of Chromium's LGPL and MPL parts). The app carries Electron's licence and Chromium's notices unchanged (`LICENSE` and `LICENSES.chromium.html` in `Contents/Resources`), and each download is checked for them. |
+| electron | MIT | The app shell. Includes Chromium, which carries some LGPL and MPL-2.0 parts (FFmpeg, WebKit-derived code, NSS, Hunspell), approved as "Chromium as Electron ships it, with its notices" (the owner, 2026-11-17, widening his approval of 2026-11-08 of Chromium's LGPL and MPL parts). The app carries Electron's licence and Chromium's notices unchanged (`LICENSE` and `LICENSES.chromium.html` in `Contents/Resources`), and each download is checked for them. |
 | prosemirror-model, -state, -view, -transform, -commands, -keymap, -history, -schema-list | MIT | The editor engine. |
 | prosemirror-markdown | MIT | Converts between Markdown and the editor's document. |
 | markdown-it | MIT | Reads Markdown. |
@@ -20,13 +20,13 @@ Every direct dependency and its licence. `npm run licences` checks everything th
 
 | Font | Licence | What it's for |
 |---|---|---|
-| Literata (TypeTogether, from Google Fonts) | SIL Open Font License 1.1 (approved by Orlando 2026-11-09) | The page's font, made for long reading on screens. The two variable font files (regular and italic, every weight and optical size) are in `src/renderer/fonts/` with the licence (`Literata-OFL.txt`); the licence also goes into `dist/third-party-notices.txt`. No Reserved Font Name. The OFL lets the font be used, bundled and shared freely, including at work; it can't be sold on its own. Word files don't use it: they use Word's default font, or the template's. |
+| Literata (TypeTogether, from Google Fonts) | SIL Open Font License 1.1 (approved by the owner 2026-11-09) | The page's font, made for long reading on screens. The two variable font files (regular and italic, every weight and optical size) are in `src/renderer/fonts/` with the licence (`Literata-OFL.txt`); the licence also goes into `dist/third-party-notices.txt`. No Reserved Font Name. The OFL lets the font be used, bundled and shared freely, including at work; it can't be sold on its own. Word files don't use it: they use Word's default font, or the template's. |
 
 ## Bundled as a separate program
 
 | Program | Licence | What it's for |
 |---|---|---|
-| Pandoc 3.13 | GPL-2.0-or-later (approved by Orlando 2026-11-08) | Makes Word documents. `npm run fetch-pandoc` downloads the official macOS builds (checksums pinned) into `vendor/pandoc/<arch>/pandoc`, with its licence (`COPYING`) and copyright notice and source link (`COPYRIGHT`). The app runs it as a separate program and ships it as `pandoc/` in its resources. Corillo's Word style file is written from scratch, not derived from Pandoc's GPL default. |
+| Pandoc 3.13 | GPL-2.0-or-later (approved by the owner 2026-11-08) | Makes Word documents. `npm run fetch-pandoc` downloads the official macOS builds (checksums pinned) into `vendor/pandoc/<arch>/pandoc`, with its licence (`COPYING`) and copyright notice and source link (`COPYRIGHT`). The app runs it as a separate program and ships it as `pandoc/` in its resources. Corillo's Word style file is written from scratch, not derived from Pandoc's GPL default. |
 
 ## Packaging (not shipped)
 

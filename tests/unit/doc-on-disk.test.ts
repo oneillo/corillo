@@ -27,9 +27,8 @@ let sent: [string, ...unknown[]][] = [];
 let notices: string[] = [];
 let records: string[] = [];
 let history: string[] = [];
+/** Every time web pictures were asked to wait (picturesWait, the app's own list in waiting-pictures.ts, which tells the tabs even when keeping them fails). */
 let waited: { storeId: string; wait?: string[] }[] = [];
-/** What was held as waiting through the app's own list (keepWaiting), when noting through picturesWait failed. */
-let held: { storeId: string; wait?: string[] }[] = [];
 /** Records marked "every web picture waits" straight in the records (a made document whose text couldn't be read). */
 let marked: { storeId: string; shown: string[] }[] = [];
 /** What the recent list was told: from, to. */
@@ -46,7 +45,6 @@ beforeEach(() => {
   records = [];
   history = [];
   waited = [];
-  held = [];
   marked = [];
   recentMoves = [];
   parts.failRecords = false;
@@ -88,13 +86,10 @@ beforeEach(() => {
       outside: (filePath, text) => history.push(`outside ${filePath}: ${text}`),
     },
     replaceRecent: (from, to) => recentMoves.push([from, to]),
+    // failPictures: noting the pictures an agent's change added fails (the first call); failHold: every call fails.
     picturesWait: (storeId, change) => {
-      if (parts.failPictures) throw new Error("the records can't be read");
       waited.push({ storeId, wait: change.wait });
-    },
-    keepWaiting: (storeId, wait) => {
-      if (parts.failHold) throw new Error("the records can't be read");
-      held.push({ storeId, wait });
+      if (parts.failHold || (parts.failPictures && waited.length === 1)) throw new Error("the records can't be read");
     },
   });
 });
@@ -279,14 +274,17 @@ describe("an agent's write", () => {
       error.mockRestore();
     }
     expect(onDisk(doc)).toBe(`Intro.\n\n${picture}\n`);
-    expect(waited).toEqual([]);
+    expect(waited).toEqual([
+      { storeId: doc.storeId, wait: ["https://example.com/chart.png"] },
+      { storeId: doc.storeId, wait: ["https://example.com/chart.png"] },
+    ]);
   });
 
   // The review of Batch 19, R19-6: noting them failed, so every web picture in the text it wrote waits.
   const mine = "![Mine](https://example.com/mine.png)";
   const every = ["https://example.com/mine.png", "https://example.com/chart.png"];
 
-  it("when noting its pictures fails, the window is told every web picture in the text waits, and the records keep them", () => {
+  it("when noting its pictures fails, every web picture in the text waits (kept, and told to its tabs, by the app's own list)", () => {
     const doc = openDoc(`Intro.\n\n${mine}\n`);
     parts.failPictures = true;
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -296,11 +294,14 @@ describe("an agent's write", () => {
       error.mockRestore();
     }
     expect(onDisk(doc)).toBe(`Intro.\n\n${mine}\n\n${picture}\n`);
-    expect(sent).toEqual([["pictures:waiting", doc.id, { wait: every, shown: [] }]]);
-    expect(held).toEqual([{ storeId: doc.storeId, wait: every }]);
+    expect(waited).toEqual([
+      { storeId: doc.storeId, wait: ["https://example.com/chart.png"] },
+      { storeId: doc.storeId, wait: every },
+    ]);
+    expect(sent).toEqual([]); // the tabs are told by the app's own list, the one sender (waiting-pictures.ts)
   });
 
-  it("when keeping them fails too, the window is still told, and the write stands", () => {
+  it("when keeping them fails too, every web picture in the text was still asked to wait (whose tabs are told even then), and the write stands", () => {
     const doc = openDoc("Intro.\n");
     parts.failPictures = true;
     parts.failHold = true;
@@ -311,8 +312,7 @@ describe("an agent's write", () => {
       error.mockRestore();
     }
     expect(onDisk(doc)).toBe(`Intro.\n\n${picture}\n`);
-    expect(sent).toEqual([["pictures:waiting", doc.id, { wait: ["https://example.com/chart.png"], shown: [] }]]);
-    expect(held).toEqual([]);
+    expect(waited.at(-1)).toEqual({ storeId: doc.storeId, wait: ["https://example.com/chart.png"] });
   });
 
   it("when noting a made document's pictures fails, every web picture in it is kept as waiting, and a tab open on it is told", () => {
@@ -328,8 +328,10 @@ describe("an agent's write", () => {
       error.mockRestore();
     }
     expect(records).toEqual([`created ${filePath}`]);
-    expect(sent).toEqual([["pictures:waiting", tab.id, { wait: every, shown: [] }]]);
-    expect(held).toEqual([{ storeId: `id-of-${filePath}`, wait: every }]);
+    expect(waited).toEqual([
+      { storeId: tab.storeId, wait: every },
+      { storeId: tab.storeId, wait: every },
+    ]);
   });
 
   it("a made document whose records can't be found at all still stands, with a line in the log", () => {
@@ -343,7 +345,7 @@ describe("an agent's write", () => {
     } finally {
       error.mockRestore();
     }
-    expect(held).toEqual([]);
+    expect(waited).toEqual([]);
     expect(sent).toEqual([]);
   });
 
@@ -377,7 +379,7 @@ describe("an agent's write", () => {
     }
     expect(readFileSync(filePath, "utf8")).toBe(`${picture}\n`);
     expect(marked).toEqual([]);
-    expect(held).toEqual([]);
+    expect(waited).toEqual([]);
   });
 
   it("makes every web picture wait in a document an agent made", () => {
@@ -413,7 +415,7 @@ describe("an agent's write, when noting its pictures fails, through the app's ow
   /** Over real records and the app's list; settings.json can be made unwritable (a full disk). */
   async function withRealRecords() {
     const { VersionHistory } = await import("../../src/main/version-store");
-    const { WaitingPictures } = await import("../../src/main/waiting-pictures");
+    const { setUpWaitingPictures } = await import("../../src/main/waiting-pictures");
     class Records extends VersionHistory {
       full = false;
       override writeSettings(id: string, settings: Record<string, unknown>): void {
@@ -426,8 +428,17 @@ describe("an agent's write, when noting its pictures fails, through the app's ow
     writeFileSync(filePath, "Intro.\n");
     const doc: OpenDoc = { id: `tab-${n}`, storeId: store.idFor(filePath, "Intro.\n"), filePath, diskText: "Intro.\n" };
     docs.set(doc.id, doc);
-    const waiting = new WaitingPictures(store, () => [...docs.values()].map((d) => d.storeId));
+    const home = setUpWaitingPictures({
+      docs,
+      records: store,
+      drawable: () => null,
+      send: (channel, ...args) => sent.push([channel, ...args]),
+      handle: () => {},
+      fromWindow: () => false,
+    });
+    const { waiting } = home;
     waiting.of(doc.storeId, doc.diskText); // as the tab opened
+    let calls = 0;
     disk.setUpDisk({
       docs,
       send: (channel, ...args) => sent.push([channel, ...args]),
@@ -436,10 +447,11 @@ describe("an agent's write, when noting its pictures fails, through the app's ow
       recovery,
       historyHooks: { saved: () => {}, overwriting: () => {}, outside: () => {} },
       replaceRecent: (from, to) => recentMoves.push([from, to]),
-      picturesWait: () => {
-        throw new Error("the window couldn't be told"); // what can throw there: waiting.change catches its own storage errors
+      // Noting the pictures the change added fails (what can throw there: waiting.change catches its own storage errors); then the app's own list.
+      picturesWait: (storeId, change) => {
+        if (calls++ === 0) throw new Error("couldn't note the pictures");
+        home.picturesWait(storeId, change);
       },
-      keepWaiting: (storeId, wait) => waiting.change(storeId, { wait }),
     });
     return { store, waiting, doc };
   }
@@ -452,7 +464,7 @@ describe("an agent's write, when noting its pictures fails, through the app's ow
     } finally {
       error.mockRestore();
     }
-    expect(sent).toEqual([["pictures:waiting", doc.id, { wait: [CHART], shown: [] }]]);
+    expect(sent).toEqual([["pictures:waiting", doc.id, { wait: [CHART], shown: [], every: null }]]);
     expect(waiting.blocks(CHART)).toBe(true);
     expect(waiting.blocks("https:host.test/x.png")).toBe(true);
   });

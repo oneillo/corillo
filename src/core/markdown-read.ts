@@ -27,8 +27,10 @@ const NO_BREAKS = new Set(["softbreak", "hardbreak"]);
 const FOOTNOTE_START = /^ {0,3}\[\^([^\]\s]+)\]:/;
 const DEFINITION_START = /^ {0,3}\[[^\]]+\]:/;
 // A line inside a quote or list that might hold a link or footnote
-// definition ("> [site]: https://..." or "- [^1]: note").
-const NESTED_DEFINITION = /^(?:[ \t>]+|[-+*][ \t]|\d{1,9}[.)][ \t])*\[[^\]]+\]:/;
+// definition ("> [site]: https://..." or "- [^1]: note"). Each step of the
+// lead-in takes one sign, so a line of many "> " can be split only one way
+// (it once took "[ \t>]+" a step, and tried every split: 30 quotes took minutes).
+export const NESTED_DEFINITION = /^(?:[ \t>]|[-+*][ \t]|\d{1,9}[.)][ \t])*\[[^\]]+\]:/;
 const CONTAINERS = new Set(["blockquote_open", "bullet_list_open", "ordered_list_open"]);
 // "[ ] item" and "[x] item" start a task list item. In a bulleted list the
 // box is shown, as Word shows it (see readTasks); a numbered list has none in
@@ -185,7 +187,9 @@ function isSupported(group: Token[]): boolean {
     let j = i + 1;
     while (j < group.length && group[j].type !== "inline") j++;
     const first = group[j]?.children?.[0];
-    if (first && first.type === "text" && TASK_ITEM.test(first.content) && TASK_ITEM.test(group[j].content)) return false;
+    // (Past the task's own box, which readTasks took off: an escaped "\[x\]" there is the words "[x]".)
+    const raw = group[i].meta?.checked != null ? group[j].content.replace(TASK_ITEM, "") : group[j]?.content;
+    if (first && first.type === "text" && TASK_ITEM.test(first.content) && TASK_ITEM.test(raw)) return false;
   }
   return true;
 }
@@ -535,7 +539,7 @@ function readBlocks(text: string): Loaded {
   return { doc, source };
 }
 
-// Empty lines (Orlando, 2026-11-09) -------------------------------------------------------
+// Empty lines (the owner, 2026-11-09) -------------------------------------------------------
 // What the page shows is what the file holds: each blank line of the file is
 // an empty line on the page. Markdown needs one blank line between two blocks,
 // so that one is the space drawn between them, not a paragraph of its own;

@@ -5,16 +5,17 @@ import { anchorIn, textIndex } from "../core/anchors";
 import { waitingForPerson, type Message, type PassNote, type Thread } from "../core/comments";
 import { commentRanges, withRanges, type Range } from "./comments";
 import type { AgentColour } from "../core/agents";
-import { changedPieces, plainText, type ChangeSpan } from "../core/change-links";
-import { choicesOf, optionsOf, placesAfterChoice, planChoice, type Choice } from "../core/options";
+import { changedPieces, plainText } from "../core/change-links";
+import { choicesOf, optionsOf, placesAfterChoice, planChoice } from "../core/options";
 import type { NotNow } from "./editable";
-import { changeMarks, present, type MarkedSpan } from "./change-marks";
+import { changeMarks, present } from "./change-marks";
 import { ICONS } from "./icons";
 import { PopupMenu } from "./popup-menu";
 import { justDone, undoWhereKeyboardIs } from "./undo-resolve";
 import { agentFor, authorName, cardName, fullTime, recipientLabel, relativeTime, turnLabel, type AgentInfo } from "./comment-format";
 import { mentionField, messageBody, type MentionSource } from "./mentions";
 import type { CommentsHost } from "./comments-panel";
+import type { AgentChanges } from "./comments-panel-changes";
 import { PICTURE_STAND_IN } from "../core/doc-diff";
 
 export interface Card {
@@ -43,7 +44,7 @@ const onBeforeToggle = (e: Event) => e.target instanceof Element && !!e.target.c
 /**
  * A card's first row: its label (the quoted words, "Whole document", "Note
  * from Claude"), then in the top right corner the first comment's "⋯" and
- * Resolve (Done, Reopen) as a small square tick. Orlando (2026-11-12, roadmap
+ * Resolve (Done, Reopen) as a small square tick. The owner (2026-11-12, roadmap
  * Batch 9, item 2): "a small square button with just a check alongside the
  * ellipses menu in the top right of the comment card. That way, the content
  * has more space." The tick is always in the very corner, so it's in the same
@@ -129,7 +130,8 @@ export abstract class CommentCards {
   protected abstract notes: PassNote[];
   protected abstract agents: AgentInfo[];
   protected abstract readonly mentions: MentionSource;
-  protected abstract standingChoices: Map<string, { messageId: string; choice: Choice }>;
+  /** Agents' changes for the comments, found in the text (comments-panel-changes.ts). */
+  protected abstract readonly agentChanges: AgentChanges;
   protected abstract choicePlaces: { doc: DocNode; ranges: ReadonlyMap<string, Range> }[];
   protected abstract act(card: Card | null, action: () => Promise<{ ok: true } | { ok: false; error: string }>): Promise<boolean>;
   protected abstract acted(): void;
@@ -137,8 +139,6 @@ export abstract class CommentCards {
   protected abstract say(text: string): void;
   protected abstract setActive(id: string | null): void;
   protected abstract colourOf(name: string): AgentColour;
-  protected abstract changeSpans(owner: string): MarkedSpan[];
-  protected abstract shownChange(t: Thread): { round: number; agent: string; at?: string; spans: ChangeSpan[] } | undefined;
   protected abstract holdCard(card: HTMLElement | undefined, change: () => void): void;
   protected abstract revealCard(id: string): void;
   protected abstract revealText(id: string): void;
@@ -150,7 +150,6 @@ export abstract class CommentCards {
   abstract focusItem(id: string): void;
   abstract resolveItem(id: string): Promise<boolean>;
   abstract read(id: string): void;
-  abstract toggleBefore(on?: boolean): void;
   abstract saveAnchorsNow(): void;
   abstract cardOrder(): string[];
   abstract cardAfter(id: string): string | null;
@@ -161,7 +160,7 @@ export abstract class CommentCards {
     if (!row) return;
     const gap = changeMarks(this.host.view().state).gaps.get(owner);
     // Where the comment's words were deleted, the empty line stands for them.
-    const found = present(this.changeSpans(owner)).filter((s) => !(gap && s.point));
+    const found = present(this.agentChanges.spans(owner)).filter((s) => !(gap && s.point));
     const toggle = row.querySelector<HTMLButtonElement>(".comment-before-toggle")!;
     const note = row.querySelector<HTMLElement>(".comment-change-note")!;
     const anyBefore = !!gap?.text.trim() || found.some((s) => s.removed.replaceAll(PICTURE_STAND_IN, "").trim());
@@ -198,7 +197,7 @@ export abstract class CommentCards {
     const toggle = textButton("Show what it said before", "link-button comment-before-toggle", () => {
       const marks = changeMarks(this.host.view().state);
       if (marks.selected !== owner) this.setActive(owner);
-      this.toggleBefore();
+      this.agentChanges.toggleBefore();
     });
     toggle.setAttribute("aria-pressed", "false");
     row.append(swatch, note, toggle);
@@ -250,7 +249,7 @@ export abstract class CommentCards {
       yours,
       turnLabel(thread, this.agents, yours), // whom it waits for follows agents coming and going
       thread.change ? [thread.change.round, thread.change.agent, thread.change.spans.length] : null,
-      this.standingChoices.get(thread.id) ?? null,
+      this.agentChanges.standing(thread.id) ?? null,
       thread.status,
       thread.to,
       thread.anchor?.quote ?? null,
@@ -440,7 +439,7 @@ export abstract class CommentCards {
         void this.act(card, () => this.host.api.resolveComment(this.host.id, thread.id, false)),
       );
     } else {
-      // Orlando (2026-11-09): "Each comment needs an option to resolve it." On every open card.
+      // The owner (2026-11-09): "Each comment needs an option to resolve it." On every open card.
       close = this.closeButton("Resolve", "comment-resolve", "Resolve this comment: it's done, and its card is hidden (⌥⌘↩)", (e) => {
         this.tickByKeys = e.detail === 0; // Return or Space on it, not a click
         void this.resolve(card, thread.id);
@@ -450,11 +449,11 @@ export abstract class CommentCards {
     const first = thread.messages[0];
     const firstMore = first && this.canEdit(thread, first) && card.editing?.messageId !== first.id ? this.moreButton(thread.id, first.id) : null;
     const parts: HTMLElement[] = [headRow(this.placeLabel(thread.anchor ? thread.anchor.quote : null), firstMore, close)];
-    // No status line (Orlando, 2026-11-12, roadmap Batch 9, item 3: "I'd rather just have the
+    // No status line (the owner, 2026-11-12, roadmap Batch 9, item 3: "I'd rather just have the
     // comments"): whose turn it is, and whom it waits for, are said only to a screen reader.
     // What went wrong is still said: its words can't be found.
     if (detached) parts.push(el("p", "comment-note", "The text this comment was on has changed."));
-    const shown = this.shownChange(thread);
+    const shown = this.agentChanges.shown(thread);
     if (gapped && !shown?.spans.length) parts.push(this.changeRow(thread.id, ""));
     const messages = el("ol", "comment-messages");
     const items = thread.messages.map((m, i) => this.messageItem(card, thread, m, i));
@@ -466,7 +465,7 @@ export abstract class CommentCards {
     if (shown?.spans.length && !resolved) {
       // With the reply it belongs to, not under the person's newer one (roadmap Batch 11, F-8).
       const row = this.changeRow(thread.id, shown.agent, shown.round < 0);
-      const at = changeGoesAfter(thread, shown, this.standingChoices.get(thread.id)?.messageId);
+      const at = changeGoesAfter(thread, shown, this.agentChanges.standing(thread.id)?.messageId);
       if (items[at]) items[at].append(row);
       else parts.push(row);
     }
@@ -530,7 +529,7 @@ export abstract class CommentCards {
     if (m.edited) li.append(el("span", "comment-edited", "Edited"));
     const options = this.optionsRow(thread, m);
     if (options) li.append(options);
-    // Edit and Delete are in a short menu, from a "⋯" at the end of a reply's name line (Orlando,
+    // Edit and Delete are in a short menu, from a "⋯" at the end of a reply's name line (the owner,
     // 2026-11-09: as words under each message they were easy to miss and added to the text).
     // The first comment's is in the card's corner, beside Resolve (fillCard).
     if (index > 0 && this.canEdit(thread, m)) byline.append(this.moreButton(thread.id, m.id));
@@ -551,7 +550,7 @@ export abstract class CommentCards {
     const options = optionsOf(m);
     if (!options.length) return null;
     // Said only while it's in the text: after Undo, every option is offered again (B3-R04).
-    const now = this.standingChoices.get(thread.id);
+    const now = this.agentChanges.standing(thread.id);
     const chosen = now?.messageId === m.id && options[now.choice.option] ? now.choice.option : null;
     const row = el("div", "comment-options");
     if (chosen !== null) row.append(el("p", "comment-option-chosen", `You chose: ${options[chosen].label}`));
@@ -730,7 +729,7 @@ export abstract class CommentCards {
   }
 
   /**
-   * Delete one of the person's messages at once, with no question (Orlando,
+   * Delete one of the person's messages at once, with no question (the owner,
    * 2026-11-12, roadmap Batch 9, item 4: "Deleting a comment requires enough
    * intentionality given the friction that we don't need to put a gate on
    * it"). The first takes its comment and the replies with it. Undo straight

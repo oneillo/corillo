@@ -25,7 +25,7 @@
 // Corillo's name, icon, app ID and document types, and puts Corillo's built
 // files inside. Only tools that come with macOS are used (ditto, plutil,
 // iconutil, codesign, hdiutil). The app isn't signed with a developer
-// certificate (Orlando's choice); it gets the ad-hoc signature every app
+// certificate (the owner's choice); it gets the ad-hoc signature every app
 // needs to run on Apple silicon.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -325,7 +325,7 @@ function addCorillo(electronDist) {
   // Electron's licence and Chromium's notices, which Electron ships beside its
   // app rather than in it: Corillo is given out as the app alone, so both go
   // inside, where the About window finds Chromium's. Shipping them is the
-  // condition of Orlando's approval of Chromium's LGPL and MPL parts
+  // condition of the owner's approval of Chromium's LGPL and MPL parts
   // (dependencies.md); make-downloads.mjs checks each download has them.
   for (const f of ["LICENSE", "LICENSES.chromium.html"]) cpSync(join(electronDist, f), join(RESOURCES, f));
 }

@@ -9,7 +9,7 @@ import type { Node } from "prosemirror-model";
 import { schema } from "../core/schema";
 import { fitPicture, LETTER_TEXT, ownSize, pictureDpi, type Size } from "../core/picture-size";
 import { withResolution } from "../core/png";
-import { diagramPictures, isDiagramBlock } from "../core/web-pictures";
+import { diagramPictures, inCalls, isDiagramBlock, isWebAddress } from "../core/web-pictures";
 import { noticeOn } from "./file-notice";
 import { IMAGE_TYPES, SAME_KIND } from "../core/picture-kinds";
 
@@ -28,6 +28,58 @@ export interface PictureStore {
   show?(src: string): void;
   /** Web pictures pasted from where they waited wait here too, at once (paste.ts; roadmap Batch 19, item 1). Adds only. */
   wait?(srcs: string[]): void;
+  /**
+   * The window is about to ask the web for these pictures (those that don't
+   * wait): it tells the app first, and draws them once this resolves; null
+   * when there's nothing to wait for. The app lets a page's request through
+   * only for an address it was told of, so one no scan found never loads
+   * (the review of Batch 21, G21-1). Required, as `waits` is.
+   */
+  ready(srcs: string[]): Promise<void> | null;
+}
+
+/**
+ * A document's `ready` (PictureStore): the web addresses not told yet go to
+ * the app together, in calls within WAIT_CALL's limits, and each is told once
+ * while the tab is open. The app answers with those it took; the rest are told
+ * again the next time they're drawn (once the document they waited in is
+ * closed, say: B27-1), never in between. Never fails: an address the app
+ * didn't take is refused there, and shows as a picture not found.
+ */
+export function tellBeforeDrawing(tell: (srcs: string[]) => Promise<unknown>): (srcs: string[]) => Promise<void> | null {
+  const told = new Map<string, Promise<void> | true>();
+  let next: string[] | null = null;
+  let sent: Promise<void> = Promise.resolve();
+  return (srcs) => {
+    const waits: Promise<void>[] = [];
+    for (const src of new Set(srcs)) {
+      if (!isWebAddress(src)) continue;
+      const known = told.get(src);
+      if (known === true) continue;
+      if (!known) {
+        if (!next) {
+          const batch: string[] = (next = []);
+          sent = Promise.resolve().then(async () => {
+            next = null;
+            try {
+              const answers = await Promise.all(inCalls(batch).map((call) => tell(call)));
+              const taken = new Set(answers.flatMap((a) => (Array.isArray(a) ? a : [])));
+              for (const s of batch) {
+                if (taken.has(s)) told.set(s, true);
+                else told.delete(s); // turned down now: asked again the next time it's drawn
+              }
+            } catch {
+              for (const s of batch) told.delete(s); // asked again the next time it's drawn
+            }
+          });
+        }
+        next.push(src);
+        told.set(src, sent);
+      }
+      waits.push(told.get(src) as Promise<void>);
+    }
+    return waits.length ? Promise.all(waits).then(() => {}) : null;
+  };
 }
 
 /** A picture file's kind, by its usual name. */
@@ -358,7 +410,9 @@ export class ImageView implements NodeView, Followed {
     const img = document.createElement("img");
     const url = this.store.resolve(src);
     this.file = /^file:/i.test(url) ? fileOf(url) : "";
-    img.src = stamped(url, this.stamp);
+    // A web picture: the app is told before the window asks for it (G21-1's guard).
+    const ready = isWebAddress(url) ? this.store.ready([url]) : null;
+    if (!ready) img.src = stamped(url, this.stamp);
     img.dataset.src = src;
     if (alt) img.alt = alt;
     if (title) img.title = title;
@@ -366,7 +420,12 @@ export class ImageView implements NodeView, Followed {
     img.addEventListener("error", () => this.showMissing(), { once: true });
     this.dom.style.width = "";
     this.dom.append(img);
-    sizeAsInWord(img, this.dom);
+    if (!ready) return sizeAsInWord(img, this.dom);
+    void ready.then(() => {
+      if (img.parentNode !== this.dom) return; // drawn again meanwhile
+      img.src = url;
+      sizeAsInWord(img, this.dom);
+    });
   }
 
   private showMissing(): void {

@@ -50,11 +50,19 @@ const h = () => versionHistory();
 
 /** Called by main.ts and doc-on-disk.ts at the moments the history needs to know about. */
 export const historyHooks = {
-  /** A document was opened. True if an agent has a version in its history. */
-  opened(filePath: string, text: string): boolean {
+  /** A document was opened, as Corillo knows it (its id) with its text. True if an agent has a version in its history. */
+  opened(id: string, text: string): boolean {
     let agentWorked = false;
     quietly("an opened document", () => {
-      agentWorked = h().seen(h().idFor(filePath), text);
+      agentWorked = h().seen(id, text);
+    });
+    return agentWorked;
+  },
+  /** Whether an agent has a version in this document's history, changing nothing: for edits brought back to a file gone or unreadable, whose text wasn't read (B27-3). */
+  agentWorked(id: string): boolean {
+    let agentWorked = false;
+    quietly("a look at an opened document", () => {
+      agentWorked = h().list(id).some((v) => v.kind === "agent");
     });
     return agentWorked;
   },

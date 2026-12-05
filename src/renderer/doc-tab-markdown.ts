@@ -36,7 +36,8 @@ const PREVIEW_DELAY_MS = 200;
 /** What the Markdown view uses of the tab it's in. */
 export interface MarkdownTab {
   readonly view: EditorView;
-  source: Source;
+  /** How the file writes each block of `view.state.doc`: changed only with it, through setDoc. */
+  readonly source: Source;
   readonly mode: Mode;
   readonly comments: DocComments;
   readonly onPersonEdit: (() => void) | null;
@@ -44,7 +45,12 @@ export interface MarkdownTab {
   readonly store: PictureStore;
   personEdited(): void;
   scheduleSave(): void;
-  dispatch(tr: Transaction): void;
+  /**
+   * The document changed by `tr` (dispatched, unless it leaves the document as
+   * it is), and how its file writes each block with it. False, with neither
+   * changed, when the change was refused (an agent holds the document).
+   */
+  setDoc(tr: Transaction, source: Source): boolean;
   nodeViews(): ConstructorParameters<typeof EditorView>[1]["nodeViews"];
   obsidian(forPreview: boolean): Plugin;
   openLink(href: string): void;
@@ -54,18 +60,18 @@ export interface MarkdownTab {
 }
 
 export class MarkdownView {
-  preview: EditorView | null = null;
-  previewTimer: ReturnType<typeof setTimeout> | null = null;
+  private previewView: EditorView | null = null;
+  private previewTimer: ReturnType<typeof setTimeout> | null = null;
   /** The Markdown view kept out of sight is about to be let go of (unkeepMarkdown). */
   private unkeeping = false;
   /** The exact text put in the Markdown view's text area. */
   private sourceShown = "";
   /** In the Markdown view: the text the formatted editor's document was last brought up to date with. */
-  modelText = "";
+  private modelText = "";
   /** Where each block of the editor's document is in the Markdown view's text, while they match. */
-  placed: { doc: Node; text: string; spans: Span[] } | null = null;
+  private placed: { doc: Node; text: string; spans: Span[] } | null = null;
   /** The Markdown view's typing, joined into one step for Undo in the formatted view. */
-  typingGroup: number | null = null;
+  private typingGroup: number | null = null;
   private typingGroups = 0;
   /** The Markdown text as last typed, and the stretch of it typed since the document last caught up. */
   private typedValue = "";
@@ -74,14 +80,14 @@ export class MarkdownView {
    * The document as it was on coming to the Markdown view, until the text is
    * first typed in: it may hold what the text doesn't say (see syncModel).
    */
-  unread: Node | null = null;
+  private unread: Node | null = null;
   /**
    * A change to the Markdown text about to come in that the document should
    * follow place by place, not as one stretch: Replace All (see replacingAll),
    * or an agent's option the person chose (applyAsTyped). `build` adds its
    * steps to a transaction from `doc`, for the text `text`.
    */
-  replacing: { doc: Node; text: string; build: (tr: Transaction) => Transaction | null } | null = null;
+  private replacing: { doc: Node; text: string; build: (tr: Transaction) => Transaction | null } | null = null;
   /**
    * The last such change in the Markdown text (Replace All, an option) that
    * changed the document place by place: the text before and after, its steps
@@ -89,7 +95,7 @@ export class MarkdownView {
    * Redo of it then reach the document place by place too (see syncModel).
    * Kept until the next one, or until leaving the Markdown view.
    */
-  replacedAll: { before: string; after: string; steps: Transaction["steps"]; undo: Transaction["steps"]; done: boolean; doc: Node } | null = null;
+  private replacedAll: { before: string; after: string; steps: Transaction["steps"]; undo: Transaction["steps"]; done: boolean; doc: Node } | null = null;
   /** In the Markdown view, where words were last selected: the text or the preview. */
   private pickedIn: "text" | "preview" = "text";
   readonly markdownEl: HTMLElement;
@@ -133,12 +139,12 @@ export class MarkdownView {
     };
     this.sourceEl.addEventListener("click", () => {
       const id = markAtCursor();
-      if (id) this.comments.textClicked(id);
-      else if (id === null) this.comments.cursorIn(null);
+      if (id) this.tab.comments.textClicked(id);
+      else if (id === null) this.tab.comments.cursorIn(null);
     });
     this.sourceEl.addEventListener("keyup", () => {
       const id = markAtCursor();
-      if (id !== undefined) this.comments.cursorIn(id);
+      if (id !== undefined) this.tab.comments.cursorIn(id);
     });
     // Tab types a tab here, as in any text editor, instead of sending the
     // keyboard out of the text (one Undo takes it back out).
@@ -176,59 +182,92 @@ export class MarkdownView {
     this.gutter = new SourceGutter(this.sourceEl, oldMacText);
     // The text and the preview move together (scroll-together.ts).
     this.together = new ScrollTogether(this.sourceEl, pane, this.previewEl, {
-      preview: () => (this.preview && this.preview.state.doc === this.view.state.doc ? { view: this.preview, source: this.source } : null),
+      preview: () => (this.previewView && this.previewView.state.doc === this.tab.view.state.doc ? { view: this.previewView, source: this.tab.source } : null),
       stale: () => this.previewTimer !== null,
       settle: () => this.settle(),
       oldMacText,
     });
     this.sourceEl.addEventListener("input", () => {
-      if (this.onPersonEdit) this.personEdited();
-      this.scheduleSave();
+      if (this.tab.onPersonEdit) this.tab.personEdited();
+      this.tab.scheduleSave();
       this.typedElsewhere();
       if (this.previewTimer) clearTimeout(this.previewTimer);
       this.previewTimer = setTimeout(() => this.updatePreview(), PREVIEW_DELAY_MS);
     });
   }
 
-  // The tab's own, by the names the Markdown view's code had in the tab.
-  private get view(): EditorView {
-    return this.tab.view;
+  /** The preview, while there is one (it's made when the view is shown, and let go of with it). */
+  get preview(): EditorView | null {
+    return this.previewView;
   }
-  private get source(): Source {
-    return this.tab.source;
+
+  /**
+   * Coming to the Markdown view: the text is `text`, which is what the editor's
+   * document `doc` writes, block by block at `spans`. Until it's typed in, the
+   * document may hold what the text doesn't say (see syncModel). The view
+   * shows, with its preview and the comments' marks, from the top. (The tab
+   * has switched to it already: `mode` says so.)
+   */
+  enter(text: string, doc: Node, spans: Span[]): void {
+    this.setSourceArea(text);
+    this.modelText = text;
+    this.unread = doc;
+    this.placed = { doc, text: this.sourceEl.value, spans };
+    this.typingGroup = null;
+    this.markdownEl.hidden = false;
+    this.updatePreview();
+    this.placeMarks();
+    this.sourceEl.scrollTop = 0;
   }
-  private set source(source: Source) {
-    this.tab.source = source;
+
+  /**
+   * Leaving the Markdown view, before the tab switches: the document catches
+   * up with the text, and what was kept for this visit goes. True when the
+   * text's typing is a step for Undo still open, for the formatted view to close.
+   */
+  leave(): boolean {
+    this.syncModel();
+    this.unread = null;
+    this.replacing = null;
+    this.replacedAll = null;
+    const open = this.typingGroup !== null;
+    this.typingGroup = null;
+    return open;
   }
-  private get mode(): Mode {
-    return this.tab.mode;
+
+  /** Out of sight once the tab has switched away, kept laid out so coming back is quick, until the document changes in the formatted view (unkeepMarkdown). */
+  hide(): void {
+    this.markdownEl.classList.add("kept");
+    this.markdownEl.hidden = true;
   }
-  private get comments(): DocComments {
-    return this.tab.comments;
+
+  /**
+   * In the Markdown view, the editor's document is now `text` (read again, or
+   * an outside change), with a history of its own: what was kept about the
+   * document before goes, and the preview and the comments' marks show it.
+   * (The last Replace All is kept: see replacedAll.)
+   */
+  nowHolds(text: string): void {
+    this.modelText = text;
+    this.typingGroup = null;
+    this.unread = null;
+    this.replacing = null;
+    this.updatePreview();
+    this.placeMarks();
   }
-  private get onPersonEdit(): (() => void) | null {
-    return this.tab.onPersonEdit;
+
+  /** The document has taken in all that's typed in the text. */
+  caughtUp(): boolean {
+    return this.fromSourceArea() === this.modelText;
   }
-  private personEdited(): void {
-    this.tab.personEdited();
-  }
-  private scheduleSave(): void {
-    this.tab.scheduleSave();
-  }
-  private dispatch(tr: Transaction): void {
-    this.tab.dispatch(tr);
-  }
-  private nodeViews(): ConstructorParameters<typeof EditorView>[1]["nodeViews"] {
-    return this.tab.nodeViews();
-  }
-  private obsidian(forPreview: boolean): Plugin {
-    return this.tab.obsidian(forPreview);
-  }
-  private openLink(href: string): void {
-    this.tab.openLink(href);
-  }
-  private countWords(): void {
-    this.tab.countWords();
+
+  /**
+   * The text is about to become `text` by a change the document should follow
+   * place by place (an agent's option the person chose, applyAsTyped): `build`
+   * adds its steps to a transaction from the document as it is now.
+   */
+  replaceNext(text: string, build: (tr: Transaction) => Transaction | null): void {
+    this.replacing = { doc: this.tab.view.state.doc, text, build };
   }
 
   /**
@@ -238,7 +277,7 @@ export class MarkdownView {
    * kept, unless it was in the very place that changed (then the text wins).
    */
   textFollows(): void {
-    const next = serializeMarkdown(this.view.state.doc, this.source);
+    const next = serializeMarkdown(this.tab.view.state.doc, this.tab.source);
     const area = this.sourceEl;
     const change = followText(forTextArea(this.modelText), forTextArea(next), area.value);
     if (change === "typed there") return;
@@ -413,13 +452,13 @@ export class MarkdownView {
     requestAnimationFrame(() =>
       setTimeout(() => {
         this.unkeeping = false;
-        if (this.mode !== "formatted" || this.view.isDestroyed) return;
+        if (this.tab.mode !== "formatted" || this.tab.view.isDestroyed) return;
         this.markdownEl.classList.remove("kept");
         this.together.letGo();
         if (this.previewTimer) clearTimeout(this.previewTimer);
         this.previewTimer = null;
-        this.preview?.destroy();
-        this.preview = null;
+        this.previewView?.destroy();
+        this.previewView = null;
         this.placed = null;
         this.setSourceArea("");
         this.sourceMarks.set([]); // the comments' copy of the text, one row a line, goes too
@@ -429,7 +468,7 @@ export class MarkdownView {
   }
 
   fromSourceArea(): string {
-    return fromTextArea(this.sourceShown, this.sourceEl.value, this.source.eol);
+    return fromTextArea(this.sourceShown, this.sourceEl.value, this.tab.source.eol);
   }
 
   /** The preview shows the editor's document, brought up to date with the Markdown text. */
@@ -437,15 +476,15 @@ export class MarkdownView {
     if (this.previewTimer) clearTimeout(this.previewTimer);
     this.previewTimer = null;
     this.syncModel();
-    const doc = this.view.state.doc;
-    if (!this.preview) {
+    const doc = this.tab.view.state.doc;
+    if (!this.previewView) {
       const state = EditorState.create({ doc, plugins: this.previewPlugins() });
-      this.preview = new EditorView(this.previewEl, { state, nodeViews: this.nodeViews(), editable: () => false });
-    } else if (this.preview.state.doc !== doc) {
-      this.preview.updateState(EditorState.create({ doc, plugins: this.preview.state.plugins }));
+      this.previewView = new EditorView(this.previewEl, { state, nodeViews: this.tab.nodeViews(), editable: () => false });
+    } else if (this.previewView.state.doc !== doc) {
+      this.previewView.updateState(EditorState.create({ doc, plugins: this.previewView.state.plugins }));
     }
-    if (this.mode === "markdown") this.together.previewUpdated();
-    this.countWords();
+    if (this.tab.mode === "markdown") this.together.previewUpdated();
+    this.tab.countWords();
     this.tab.changed();
   }
 
@@ -455,12 +494,12 @@ export class MarkdownView {
    * words puts it in focus.
    */
   private previewPlugins(): Plugin[] {
-    const same = (doc: Node) => !!this.view && this.view.state.doc === doc;
+    const same = (doc: Node) => !!this.tab.view && this.tab.view.state.doc === doc;
     return [
       footnotePlugin(),
       copyPlugin(), // copied from here, it pastes back as it was
-      blankLinesPlugin(() => this.source, false),
-      this.obsidian(true),
+      blankLinesPlugin(() => this.tab.source, false),
+      this.tab.obsidian(true),
       new Plugin({
         props: {
           handleDOMEvents: {
@@ -471,7 +510,7 @@ export class MarkdownView {
               if (!link) return false;
               event.preventDefault();
               if (!(event.metaKey || event.ctrlKey)) return false;
-              this.openLink(addressOfLinkIn(view, link));
+              this.tab.openLink(addressOfLinkIn(view, link));
               return true;
             },
           },
@@ -479,22 +518,22 @@ export class MarkdownView {
       }),
       new Plugin({
         props: {
-          decorations: (state) => (same(state.doc) ? commentRanges(this.view.state).decorations : DecorationSet.empty),
+          decorations: (state) => (same(state.doc) ? commentRanges(this.tab.view.state).decorations : DecorationSet.empty),
           handleClick: (view, pos) => {
             if (!same(view.state.doc)) return false;
-            const id = rangeAt(commentRanges(this.view.state), pos);
-            if (id) this.comments.textClicked(id);
+            const id = rangeAt(commentRanges(this.tab.view.state), pos);
+            if (id) this.tab.comments.textClicked(id);
             return false;
           },
         },
       }),
       new Plugin({
         props: {
-          decorations: (state) => (same(state.doc) ? changeMarks(this.view.state).decorations : DecorationSet.empty),
+          decorations: (state) => (same(state.doc) ? changeMarks(this.tab.view.state).decorations : DecorationSet.empty),
           // As in the editor: the comment in focus steps back to its underline only while its change is drawn.
           attributes: (state): Record<string, string> => {
             if (!same(state.doc)) return {};
-            const { selected, decorations } = changeMarks(this.view.state);
+            const { selected, decorations } = changeMarks(this.tab.view.state);
             return selected && decorations !== DecorationSet.empty ? { class: "showing-change" } : {};
           },
         },
@@ -508,11 +547,11 @@ export class MarkdownView {
    * Back in the formatted view, one Undo takes all of it back, as before.
    */
   syncModel(text = this.fromSourceArea()): void {
-    if (this.mode !== "markdown") return;
+    if (this.tab.mode !== "markdown") return;
     if (text === this.fromSourceArea()) this.typedRegion = null;
     if (text === this.modelText) return;
     const parsed = parseCached(text);
-    const state = this.view.state;
+    const state = this.tab.view.state;
     // Just after coming to this view, the document can hold what its text
     // doesn't say: a space typed at the end of a paragraph in the formatted
     // view, which Markdown drops. That's put right first, block by block;
@@ -529,10 +568,10 @@ export class MarkdownView {
         : null;
     const replayed = matched ? null : this.replayReplaceAll(state, text, parsed.doc);
     const { tr, exact } = matched || replayed ? { tr: (matched ?? replayed)!, exact: true } : replaceChanged(state, parsed.doc, start());
-    const was = { modelText: this.modelText, source: this.source };
+    const was = this.modelText;
     this.modelText = text;
-    this.source = parsed.source;
     if (!tr.docChanged) {
+      this.tab.setDoc(tr, parsed.source); // the same document, its blocks written another way
       this.placeMarks();
       return;
     }
@@ -545,24 +584,22 @@ export class MarkdownView {
     // The comment in focus stays so: the editor's cursor isn't where the person is typing.
     withRanges(tr, { type: "active", id: commentRanges(state).active });
     const had = commentRanges(state).ranges;
-    this.dispatch(tr);
-    if (this.view.state.doc !== tr.doc) {
+    if (!this.tab.setDoc(tr, parsed.source)) {
       // Refused (an agent holds the document): it hasn't caught up with the text, and will next time.
-      this.modelText = was.modelText;
-      this.source = was.source;
+      this.modelText = was;
       return;
     }
     if (matched) {
       const undo = matched.steps.map((step, i) => step.invert(matched.docs[i])).reverse();
-      this.replacedAll = { before: was.modelText, after: text, steps: matched.steps, undo, done: true, doc: this.view.state.doc };
+      this.replacedAll = { before: was, after: text, steps: matched.steps, undo, done: true, doc: this.tab.view.state.doc };
     } else if (replayed && this.replacedAll) {
       this.replacedAll.done = !this.replacedAll.done;
-      this.replacedAll.doc = this.view.state.doc;
+      this.replacedAll.doc = this.tab.view.state.doc;
     }
     // A comment whose words were rewritten around it (a table that now has to
     // show as Markdown text, say) is found again, if its words are still there.
     let refind = !exact;
-    const kept = commentRanges(this.view.state).ranges;
+    const kept = commentRanges(this.tab.view.state).ranges;
     for (const [id, r] of had) {
       if (refind) break;
       if (kept.has(id)) continue;
@@ -570,7 +607,7 @@ export class MarkdownView {
       const around = tr.doc.textBetween(tr.mapping.map(r.from, -1), tr.mapping.map(r.to, 1), " ");
       refind = !!words && around.includes(words);
     }
-    if (refind) this.comments.refind(tr);
+    if (refind) this.tab.comments.refind(tr);
   }
 
   /**
@@ -586,7 +623,7 @@ export class MarkdownView {
     if (!edit) return;
     const region = this.typedRegion;
     if (region && (edit.from > region.to || edit.oldTo < region.from)) {
-      this.syncModel(fromTextArea(this.sourceShown, before, this.source.eol));
+      this.syncModel(fromTextArea(this.sourceShown, before, this.tab.source.eol));
       this.typedRegion = { from: edit.from, to: edit.newTo };
       return;
     }
@@ -621,11 +658,11 @@ export class MarkdownView {
    */
   replacingAll(matches: readonly { from: number; to: number }[], replacement: string, next: string): void {
     this.replacing = null;
-    if (this.mode !== "markdown" || !matches.length || matches.length > MATCHES_ONE_BY_ONE) return;
+    if (this.tab.mode !== "markdown" || !matches.length || matches.length > MATCHES_ONE_BY_ONE) return;
     this.settle();
     const spans = this.spansNow();
     if (!spans) return;
-    const doc = this.view.state.doc;
+    const doc = this.tab.view.state.doc;
     const value = this.sourceEl.value;
     const places: { from: number; to: number }[] = [];
     for (const m of matches) {
@@ -634,34 +671,34 @@ export class MarkdownView {
       if (doc.textBetween(place.from, place.to) !== value.slice(m.from, m.to)) return;
       places.push(place);
     }
-    const text = fromTextArea(this.sourceShown, next, this.source.eol);
+    const text = fromTextArea(this.sourceShown, next, this.tab.source.eol);
     this.replacing = { doc, text, build: (tr) => replaceMatches(tr, places, replacement, parseCached(text).doc) };
   }
 
   /** Bring the Markdown view's preview and comments up to date with what was just typed, now. */
   settle(): void {
-    if (this.mode === "markdown" && this.previewTimer) this.updatePreview();
+    if (this.tab.mode === "markdown" && this.previewTimer) this.updatePreview();
   }
 
   /** The editor's comments or changes moved, came or went: the Markdown view shows them again. */
   marksMoved(before: EditorState): void {
-    const after = this.view.state;
+    const after = this.tab.view.state;
     if (
       commentRanges(before).decorations === commentRanges(after).decorations &&
       changeMarks(before).decorations === changeMarks(after).decorations
     ) {
       return;
     }
-    if (this.preview && this.preview.state.doc === after.doc) this.preview.setProps({});
+    if (this.previewView && this.previewView.state.doc === after.doc) this.previewView.setProps({});
     this.placeMarks();
   }
 
   /** Where each block of the editor's document is in the Markdown text; null while the person's typing is still to come in. */
   spansNow(): Span[] | null {
-    const doc = this.view.state.doc;
+    const doc = this.tab.view.state.doc;
     if (this.placed?.doc === doc && this.placed.text === this.sourceEl.value) return this.placed.spans;
     if (this.fromSourceArea() !== this.modelText) return null;
-    const { text, spans } = viewText(doc, this.source);
+    const { text, spans } = viewText(doc, this.tab.source);
     if (text !== this.modelText) return null;
     this.placed = { doc, text: this.sourceEl.value, spans };
     return spans;
@@ -669,8 +706,8 @@ export class MarkdownView {
 
   /** Mark each comment's words (and the change in focus) in the Markdown text, where the editor says they are. */
   placeMarks(): void {
-    if (this.mode !== "markdown") return;
-    const state = this.view.state;
+    if (this.tab.mode !== "markdown") return;
+    const state = this.tab.view.state;
     const { ranges, shown, active } = commentRanges(state);
     const inFocus = (id: string) => id === active || id === DRAFT;
     const changes = changeMarks(state);
@@ -712,11 +749,11 @@ export class MarkdownView {
   /** The words selected in the Markdown view (its text or its preview), as places in the editor's document. */
   markdownSelection(): { from: number; to: number; chosen: boolean } {
     this.settle();
-    const doc = this.view.state.doc;
+    const doc = this.tab.view.state.doc;
     const none = { from: 0, to: 0, chosen: false };
     if (this.pickedIn === "preview") {
       const selection = window.getSelection();
-      const preview = this.preview;
+      const preview = this.previewView;
       if (!selection || selection.isCollapsed || !preview || preview.state.doc !== doc) return none;
       const { anchorNode, focusNode } = selection;
       if (!anchorNode || !focusNode || !this.previewEl.contains(anchorNode) || !this.previewEl.contains(focusNode)) return none;
@@ -744,7 +781,7 @@ export class MarkdownView {
     this.stopSplit();
     this.gutter.destroy();
     this.together.destroy();
-    this.preview?.destroy();
+    this.previewView?.destroy();
     forgetText(this.sourceEl); // the Markdown text's Undo keeps nothing of a closed tab
   }
 }

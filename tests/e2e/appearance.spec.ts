@@ -1,4 +1,4 @@
-// View > Appearance: Match the Mac, Light or Dark. Orlando, 2026-11-11: "I want
+// View > Appearance: Match the Mac, Light or Dark. The owner, 2026-11-11: "I want
 // to be able to flip between the two regardless of what the system is set to
 // (light or dark mode)." Remembered between launches; exports stay light.
 import { test, expect, type ElectronApplication, type Page } from "@playwright/test";

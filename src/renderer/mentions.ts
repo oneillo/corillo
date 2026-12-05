@@ -24,6 +24,7 @@ import {
   type Tag,
 } from "../core/mentions";
 import type { CorilloApi } from "../preload/preload";
+import { setText } from "./el-with";
 
 /** What a comment box needs to know about the agents. */
 export interface MentionSource {
@@ -271,6 +272,20 @@ const theList = () => (list ??= new MentionList());
 
 // A comment box --------------------------------------------------------------------------
 
+/** A stretch of the layer behind a comment box: words, the @ being typed (if it's there), words, and a tag. */
+interface Slot {
+  before: Text;
+  at: HTMLElement;
+  after: Text;
+  tag: HTMLElement;
+  words: Text;
+}
+
+/** Words in place, changed only if they differ. */
+function put(node: Text, words: string): void {
+  if (node.data !== words) node.data = words;
+}
+
 export class MentionField {
   /** The box and everything with it: put this where the text box would go. */
   readonly el: HTMLElement;
@@ -283,6 +298,9 @@ export class MentionField {
   /** The @ the list is showing names for. */
   private typing: { start: number; query: string } | null = null;
   private drawn = "";
+  /** What the layer holds (see slot), and the last of it: the mark a last empty line needs. */
+  private slots: Slot[] = [];
+  private readonly end = document.createTextNode("");
 
   constructor(
     readonly input: HTMLTextAreaElement,
@@ -294,6 +312,7 @@ export class MentionField {
     this.box = el("div", "mention-box");
     this.layer = el("div", "mention-layer");
     this.layer.setAttribute("aria-hidden", "true");
+    this.layer.append(this.end);
     this.note = el("p", "mention-note");
     this.note.hidden = true;
     this.box.append(this.layer, input);
@@ -371,32 +390,61 @@ export class MentionField {
     const key = tags.length || at >= 0 ? JSON.stringify([text, tags.map((t) => [t.start, t.end, t.name]), at]) : "";
     if (key === this.drawn) return;
     this.drawn = key;
-    if (!key) {
-      this.layer.replaceChildren();
-      return;
-    }
-    const parts: Node[] = [];
+    // With no tag and no list, the layer holds nothing: its parts are emptied, not taken out (see Slot).
+    const stops = key ? tags : [];
     let from = 0;
-    const plain = (to: number) => {
-      if (at >= from && at <= to) {
-        if (at > from) parts.push(document.createTextNode(text.slice(from, at)));
-        parts.push(el("span", "mention-at"));
-        if (to > at) parts.push(document.createTextNode(text.slice(at, to)));
-      } else if (to > from) parts.push(document.createTextNode(text.slice(from, to)));
-      from = to;
-    };
-    for (const t of tags) {
-      plain(t.start);
-      const mark = el("mark", "mention-tag");
-      mark.style.setProperty("--tag", `var(--agent-${this.colourOf(t.name)})`);
-      mark.append(el("span", "", text.slice(t.start, t.end)));
-      parts.push(mark);
-      from = t.end;
+    let marked = !key;
+    for (let i = 0; i < Math.max(this.slots.length, stops.length + 1); i++) {
+      const slot = this.slot(i);
+      const t = stops[i] as Tag | undefined;
+      const to = !key || i > stops.length ? from : t ? t.start : text.length;
+      // The words up to the tag (or to the end, after the last), split at the @ being typed if it's among them.
+      const atHere = !marked && at >= from && at <= to;
+      marked ||= atHere;
+      put(slot.before, text.slice(from, atHere ? at : to));
+      put(slot.after, atHere ? text.slice(at, to) : "");
+      slot.at.className = atHere ? "mention-at" : "";
+      slot.at.hidden = !atHere;
+      if (t) {
+        slot.tag.className = "mention-tag";
+        slot.tag.style.setProperty("--tag", `var(--agent-${this.colourOf(t.name)})`);
+        put(slot.words, text.slice(t.start, t.end));
+        from = t.end;
+      } else {
+        slot.tag.className = "";
+        slot.tag.style.removeProperty("--tag");
+        put(slot.words, "");
+        from = to;
+      }
+      slot.tag.hidden = !t;
     }
-    plain(text.length);
     // A last empty line needs something on it to be laid out like the box's.
-    if (text.endsWith("\n")) parts.push(document.createTextNode("\u200B"));
-    this.layer.replaceChildren(...parts);
+    put(this.end, key && text.endsWith("\n") ? "\u200B" : "");
+  }
+
+  /**
+   * The layer's parts, the i-th made if it isn't there yet. They're kept, and
+   * what they hold is changed in place: taking parts out of the page ends the
+   * box's run of typing, so each letter would be an Undo step of its own
+   * (roadmap Batch 30, R29-2).
+   */
+  private slot(i: number): Slot {
+    while (this.slots.length <= i) {
+      const tag = el("mark");
+      const words = document.createTextNode("");
+      tag.append(el("span"));
+      tag.firstChild!.appendChild(words);
+      tag.hidden = true;
+      const at = el("span");
+      at.hidden = true;
+      const slot: Slot = { before: document.createTextNode(""), at, after: document.createTextNode(""), tag, words };
+      this.layer.insertBefore(slot.before, this.end);
+      this.layer.insertBefore(at, this.end);
+      this.layer.insertBefore(slot.after, this.end);
+      this.layer.insertBefore(tag, this.end);
+      this.slots.push(slot);
+    }
+    return this.slots[i];
   }
 
   /** A line under the box when there's more to say: a second agent, or a reply handing the comment over. */
@@ -408,7 +456,7 @@ export class MentionField {
     } else if (named.length === 1 && this.options.kind === "reply" && this.options.current?.() !== named[0]) {
       text = `Hands this comment to ${named[0]}.`;
     }
-    if (this.note.textContent !== text) this.note.textContent = text;
+    setText(this.note, text); // in place, as the layer (see slot)
     this.note.hidden = !text;
   }
 

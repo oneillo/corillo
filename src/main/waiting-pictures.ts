@@ -171,6 +171,28 @@ export class WaitingPictures {
     return false;
   }
 
+  /**
+   * Whether the window may not ask the web for this address for this
+   * document now: it waits in an open document and he hasn't shown it, or
+   * every web picture in this one waits but those he showed (or whether they
+   * do can't be read now: then it waits, failing closed).
+   */
+  waitsIn(id: string, address: string): boolean {
+    const asked = asRequested(address);
+    if (!asked) return true;
+    if (this.shown.has(asked)) return false;
+    if (this.blocks(address)) return true;
+    const every = this.everyBut(id);
+    if (every === undefined) return true;
+    return every !== null && !every.some((a) => asRequested(a) === asked);
+  }
+
+  /** Whether he showed this address (by his click on a marker) while the app runs. */
+  wasShown(url: string): boolean {
+    const asked = asRequested(url);
+    return !!asked && this.shown.has(asked);
+  }
+
   /** How many documents' lists are held here (for the leak checks). */
   held(): number {
     return this.known.size;
@@ -263,6 +285,157 @@ export class WaitingPictures {
     for (const known of this.known.keys()) if (known !== id && !open.has(known)) this.known.delete(known);
     for (const recent of this.recent.keys()) if (recent !== id && !open.has(recent)) this.recent.delete(recent);
   }
+}
+
+// The one home of "web pictures wait" in the app (the review of Batch 21,
+// S21-50 and S21-51): the list above, the window's two channels that change
+// it, and the one message that tells the tabs. main.ts lends it the open
+// documents and Corillo's records, and doc-on-disk.ts and the agents reach it
+// through picturesWait. It runs without Electron, as the list does.
+
+/** An open document, as the waiting pictures need it (main.ts's OpenDoc fits). */
+interface PicturesDoc {
+  id: string;
+  storeId: string;
+  filePath: string;
+  diskText: string;
+}
+
+/** What main.ts lends the waiting pictures, once, as it starts. */
+export interface PicturesHost {
+  /** The open documents, by the id of their tab. */
+  docs: Map<string, PicturesDoc>;
+  /** Corillo's records of each document: the lists, and which records a file has. */
+  records: WaitingRecords & { idFor(filePath: string, text?: string): string };
+  /** What Corillo could still draw for an open document, to make room in its list. */
+  drawable: Drawable;
+  /** A message to the window. */
+  send(channel: string, ...args: unknown[]): void;
+  /** Answer the window on a channel (only the document window's messages reach it: window-boundary.ts). */
+  handle(channel: string, answer: (sender: unknown, ...args: unknown[]) => unknown): void;
+  /** Whether a message came from the document window that's open now. */
+  fromWindow(sender: unknown): boolean;
+}
+
+/** What the rest of the app uses. */
+export interface WebPictures {
+  /** The list, and the request guard behind it. */
+  waiting: WaitingPictures;
+  /**
+   * Kept, and told to every tab of the document, before the change itself is
+   * sent, so no picture is asked for meanwhile. The tabs are told even if
+   * keeping it throws (then it throws on).
+   */
+  picturesWait(storeId: string, change: { wait?: string[]; shown?: string[] }): void;
+  /**
+   * The request guard (the review of Batch 21, G21-1): whether the window may
+   * ask the web for this address. It fails closed: from a page, only an
+   * address he showed, or one the window said it was drawing for an open
+   * document (found by the scan in what it draws) that doesn't wait there,
+   * goes. An address only the drawing worked out, in a spelling no scan read,
+   * never does. The app's own requests (`fromPage` false: his paste's
+   * pictures, fetched to keep in the document) go unless the address waits.
+   */
+  mayLoad(url: string, fromPage: boolean): boolean;
+  /** How many tabs' drawn addresses are held (for the leak checks). */
+  drawnHeld(): number;
+  /** What a tab opening on the document is told: which web pictures wait in it. */
+  atOpen(doc: PicturesDoc): { waitingPictures: string[]; everyWebPictureWaits: string[] | null };
+  /** The web pictures that wait in the document at this path, for an export (export.ts leaves them out). */
+  waitingAt(filePath: string, text: string): string[];
+}
+
+export function setUpWaitingPictures(host: PicturesHost): WebPictures {
+  const { docs, records } = host;
+  // Fails closed: records that can't be read make every web picture in the document wait (the review's R18-9).
+  const waiting = new WaitingPictures(records, () => [...docs.values()].map((d) => d.storeId), host.drawable);
+
+  /** The one message that tells the tabs of a document which web pictures wait in it now. */
+  function tell(storeId: string, change: { wait?: string[]; shown?: string[] }): void {
+    const every = waiting.everyBut(storeId); // undefined if it can't be read now: the tabs keep what they have (R19-7)
+    for (const d of docs.values()) if (d.storeId === storeId) host.send("pictures:waiting", d.id, { wait: change.wait ?? [], shown: change.shown ?? [], ...(every === undefined ? {} : { every }) });
+  }
+
+  function picturesWait(storeId: string, change: { wait?: string[]; shown?: string[] }): void {
+    try {
+      waiting.change(storeId, change); // what can't be kept is held while the app runs; the tabs open now hold it too
+    } finally {
+      tell(storeId, change);
+    }
+  }
+
+  // The person showed a waiting picture, by clicking its marker (only there: images.ts).
+  host.handle("pictures:show", (_sender, id: unknown, address: unknown) => {
+    const doc = docs.get(String(id));
+    if (!doc || typeof address !== "string") return;
+    picturesWait(doc.storeId, { shown: [address] });
+  });
+
+  // The web pictures each tab said it is about to draw, as the network asks for them, until the tab closes.
+  const drawn = new Map<string, Set<string>>();
+  const letGoOfClosed = () => {
+    for (const tab of drawn.keys()) if (!docs.has(tab)) drawn.delete(tab);
+  };
+
+  // The window is about to draw these web pictures in a document it has open
+  // (images.ts and diagrams.ts, from the scan of what they draw: G21-1's
+  // guard). Checked as a paste's are; those that wait there are left out.
+  // The window draws them once this answers, with the addresses taken: it
+  // tells again of the rest the next time it draws them (B27-1).
+  host.handle("pictures:draw", (sender, id: unknown, addresses: unknown): string[] => {
+    letGoOfClosed();
+    const doc = docs.get(String(id));
+    if (!host.fromWindow(sender) || !doc) return [];
+    const set = drawn.get(doc.id) ?? new Set<string>();
+    const taken: string[] = [];
+    for (const address of copiedToWait(addresses)) {
+      const asked = asRequested(address);
+      if (!asked || waiting.waitsIn(doc.storeId, address)) continue;
+      set.add(asked);
+      taken.push(address);
+    }
+    if (set.size) drawn.set(doc.id, set);
+    return taken;
+  });
+
+  function mayLoad(url: string, fromPage: boolean): boolean {
+    if (waiting.blocks(url)) return false;
+    if (!fromPage || waiting.wasShown(url)) return true;
+    const asked = asRequested(url);
+    if (!asked) return false;
+    for (const [tab, set] of drawn) if (docs.has(tab) && set.has(asked)) return true;
+    return false;
+  }
+
+  // A copy pasted into a document held web pictures that waited where they were
+  // copied from: they wait here too (roadmap Batch 19, item 1, from paste.ts).
+  // The window can only add addresses, checked here, to a document it has open.
+  host.handle("pictures:wait", (sender, id: unknown, addresses: unknown) => {
+    const doc = docs.get(String(id));
+    const wait = copiedToWait(addresses);
+    if (!host.fromWindow(sender) || !doc || !wait.length) return;
+    picturesWait(doc.storeId, { wait });
+  });
+
+  return {
+    waiting,
+    picturesWait,
+    mayLoad,
+    drawnHeld: () => {
+      letGoOfClosed();
+      return drawn.size;
+    },
+    atOpen: (doc) => ({ waitingPictures: waiting.of(doc.storeId, doc.diskText), everyWebPictureWaits: waiting.everyAtOpen(doc.storeId) }),
+    waitingAt(filePath, text) {
+      const doc = [...docs.values()].find((d) => d.filePath === filePath);
+      try {
+        return waiting.of(doc?.storeId ?? records.idFor(filePath), text);
+      } catch (err) {
+        console.error("Couldn't find the records of a document being exported, so every web picture in it waits.", err);
+        return [...webPicturesOfText(text)];
+      }
+    },
+  };
 }
 
 /**

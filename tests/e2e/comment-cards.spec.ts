@@ -1,4 +1,4 @@
-// The comment cards, in the panel beside the document (Orlando, 2026-11-09):
+// The comment cards, in the panel beside the document (the owner, 2026-11-09):
 // listed top to bottom with whole-document comments and any that have lost
 // their words first, then in the order of their words; the panel scrolls on
 // its own; clicking a card brings its words into sight, and the words in
@@ -243,7 +243,7 @@ function idsIn(text: string): Map<string, string> {
   return ids;
 }
 
-// Orlando, 2026-11-09: no Review mode; Next and Previous Comment go card to card, at any time.
+// The owner, 2026-11-09: no Review mode; Next and Previous Comment go card to card, at any time.
 test("Next and Previous Comment go card to card in the panel's order, bringing each card and its words into sight, in both views", async () => {
   const run = await openText(LONG);
   const { page } = run;
@@ -294,7 +294,7 @@ test("Next and Previous Comment go card to card in the panel's order, bringing e
   }
 });
 
-// Orlando, 2026-11-09: typing a comment near the bottom of the window, the
+// The owner, 2026-11-09: typing a comment near the bottom of the window, the
 // panel scrolls so the words being typed stay in sight.
 
 /**
@@ -410,12 +410,12 @@ test("a paste of many lines, a reply and an edit keep the line being typed in si
   await run.app.close();
 });
 
-// Orlando, 2026-11-09: "Each comment needs an option to resolve it. Resolving
+// The owner, 2026-11-09: "Each comment needs an option to resolve it. Resolving
 // a comment should hide it and consider it closed."
 
 const resolveOn = (page: Page, body: string) => card(page, body).getByRole("button", { name: "Resolve", exact: true });
 
-// Changed 2026-11-12 (Orlando, roadmap Batch 9, item 2): "I'd actually rather have the resolve
+// Changed 2026-11-12 (the owner, roadmap Batch 9, item 2): "I'd actually rather have the resolve
 // as a small square button with just a check alongside the ellipses menu in the top right of
 // the comment card. That way, the content has more space."
 
@@ -602,7 +602,7 @@ test("Resolve sits in the card's top right corner beside the first comment's \"�
   await run.app.close();
 });
 
-// Orlando, 2026-11-12 (roadmap Batch 9, item 1): "can we left align all of the comments? I don't
+// The owner, 2026-11-12 (roadmap Batch 9, item 1): "can we left align all of the comments? I don't
 // like that the copy indents to the right of the little person icon".
 
 test("a comment's words start at the card's left edge, in line with the person icon, for replies and agents' messages too, and so do the option buttons, an edit box and the reply box", async () => {
@@ -658,7 +658,7 @@ test("a comment's words start at the card's left edge, in line with the person i
   await run.app.close();
 });
 
-// Orlando, 2026-11-12 (roadmap Batch 9, item 3): "I also don't think we need the "For Claude, not
+// The owner, 2026-11-12 (roadmap Batch 9, item 3): "I also don't think we need the "For Claude, not
 // sent yet" status line. I'd rather just have the comments. Same types of comments you'd see in
 // Microsoft Word. I don't think word shows you little status notes."
 
@@ -1094,7 +1094,7 @@ test("a long message is cut to four lines on a card not in focus, ending in an e
   await run.app.close();
 });
 
-// Orlando (2026-11-09), on a card's Edit and Delete: "I think they're easy to
+// The owner (2026-11-09), on a card's Edit and Delete: "I think they're easy to
 // miss and add a lot of text noise to an area that already has a lot of text."
 // They're now in a short menu from a "⋯" (More actions) at the end of the name
 // line of each of his own messages.
@@ -1362,8 +1362,8 @@ test("the \"⋯\" menu from the keyboard: Tab reaches it, Return or Space opens 
   await run.app.close();
 });
 
-// Orlando (2026-11-09): "Can we do anything to make it more visually clear which comment you are clicked into?"
-// Changed 2026-11-12 (Orlando, roadmap Batch 9, item 6): "I don't think we visually do a good enough job of
+// The owner (2026-11-09): "Can we do anything to make it more visually clear which comment you are clicked into?"
+// Changed 2026-11-12 (the owner, roadmap Batch 9, item 6): "I don't think we visually do a good enough job of
 // distinguishing which comment you have selected." It stands out at a glance, in light and dark, at the
 // panel's narrowest, not by colour alone, with nothing on it moving, and not like the keyboard's focus ring.
 test("the card in focus stands out at a glance, in light and dark at the panel's narrowest: a blue-grey wash and a thick bar down its left edge, not a ring, with nothing on it moving; every kind of card the same, resolved ones dashed until then", async () => {

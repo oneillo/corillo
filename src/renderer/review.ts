@@ -3,7 +3,7 @@
 // When a pass ends, a short status line at the top of the page says the agent
 // is done, the document is back with the person, and what waits in the
 // Comments panel ("Claude is done. Back to you. 3 comments to read.";
-// Orlando, 2026-11-09). It takes the place the "Claude is editing" line had,
+// the owner, 2026-11-09). It takes the place the "Claude is editing" line had,
 // at the same height, so the page doesn't move. There's no Review mode:
 // going through what an agent did is going through the cards, clicking each
 // to see its words and the changes made for it. The panel holds comments
@@ -11,7 +11,7 @@
 // for (for a request made in the chat, or nothing), the line ends with "See
 // what changed", which turns on Show changes.
 //
-// The line has no close button (Orlando: "would you ever bother closing it?").
+// The line has no close button (the owner: "would you ever bother closing it?").
 // It clears itself once the person starts working: typing in the document
 // (either view), or posting, replying to, resolving, reopening, editing or
 // deleting a comment. Reading (clicking cards, scrolling) leaves it. It fades

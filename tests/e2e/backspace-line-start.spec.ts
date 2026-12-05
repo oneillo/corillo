@@ -1,4 +1,4 @@
-// Backspace at the start of a line (Orlando, 2026-11-22, feedback.md): "I'm
+// Backspace at the start of a line (the owner, 2026-11-22, feedback.md): "I'm
 // trying to delete the new line at the front of Line 4 to bring this up to the
 // paragraph above, and it's not working." A line written straight under a
 // paragraph, with no blank line between, is that paragraph's next line; with

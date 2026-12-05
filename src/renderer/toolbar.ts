@@ -2,7 +2,7 @@
 // cursor is in, and grey out where they don't apply (inside a table cell, a
 // heading style doesn't make sense, for example).
 //
-// Like goes with like, so the bar reads in groups (Orlando, 2026-11-09). First,
+// Like goes with like, so the bar reads in groups (the owner, 2026-11-09). First,
 // the Outline button, over where the outline opens (outline.ts adds it;
 // roadmap Batch 9, item 10). Then writing: Undo and Redo; the paragraph style;
 // Bold, Italic and Strikethrough, which style words; the two lists; Quote and
@@ -157,12 +157,10 @@ export function createToolbar(root: HTMLElement, host: ToolbarHost): Toolbar {
     ["h2", "Heading 2"],
     ["h3", "Heading 3"],
     ["h4", "Heading 4"],
-    ["", ""],
   ]) {
     const o = document.createElement("option");
     o.value = value;
     o.textContent = label;
-    if (!value) o.hidden = true; // shown when the cursor is in something without a style, like a code block
     select.append(o);
   }
   select.addEventListener("change", () => exec(cmd.setStyle(select.value)));
@@ -180,7 +178,24 @@ export function createToolbar(root: HTMLElement, host: ToolbarHost): Toolbar {
     links: "Link definitions",
     comment: "Comment",
   };
-  const other = select.lastElementChild as HTMLOptionElement;
+  // What the menu names when the cursor is in something without a style, like a code block: a hidden
+  // choice for each name, made up front. Changing a choice's words, as one choice for them all did, ends the
+  // run of typing in whatever box has the keyboard (the find box, as Find takes the selection from a
+  // paragraph to a code block: each letter an Undo step of its own; roadmap Batch 30).
+  const others = new Map<string, HTMLOptionElement>();
+  const otherNamed = (name: string): HTMLOptionElement => {
+    let o = others.get(name);
+    if (!o) {
+      o = document.createElement("option");
+      o.value = "";
+      o.textContent = name;
+      o.hidden = true;
+      select.append(o);
+      others.set(name, o);
+    }
+    return o;
+  };
+  for (const name of ["Style", "Heading 5", "Heading 6", "Code block", "Diagram", "Markdown", ...Object.values(SOURCE_NAMES)]) otherNamed(name);
   const LISTED = new Set(["paragraph", "h1", "h2", "h3", "h4"]);
   updaters.push((state) => {
     // While it can't be used (an agent editing, a comment being written) it
@@ -193,7 +208,7 @@ export function createToolbar(root: HTMLElement, host: ToolbarHost): Toolbar {
     // kept as Markdown, a heading smaller than the menu lists, a code block, or,
     // with nothing to name (changes or a version shown, the Markdown view),
     // just what the greyed-out menu is for.
-    other.textContent = !seen
+    const name = !seen
       ? "Style"
       : kind
         ? (SOURCE_NAMES[kind] ?? "Markdown")
@@ -202,7 +217,8 @@ export function createToolbar(root: HTMLElement, host: ToolbarHost): Toolbar {
           : cmd.codeBlockActive(seen)
             ? /^mermaid\b/.test(String(seen.selection.$from.parent.attrs.params)) ? "Diagram" : "Code block"
             : "Style";
-    select.value = LISTED.has(style) ? style : "";
+    if (LISTED.has(style)) select.value = style;
+    else otherNamed(name).selected = true;
     select.disabled = !state || (!cmd.setStyle("paragraph")(state) && !cmd.setStyle("h1")(state));
   });
   // In More, only if even the narrowest window had no room: the same choices as a menu of their own.

@@ -28,6 +28,8 @@ async function agentAdds(run: Running, session: AgentSession, added: string): Pr
 const ESCAPED = (hex: string) => `${String.fromCharCode(92)}u${hex}`;
 /** A backslash, put together the same way. */
 const BS = String.fromCharCode(92);
+/** A tab, written as it is (not escaped), put together the same way so no editor turns it into spaces. */
+const TAB = String.fromCharCode(9);
 /** The diagram library's stand-ins while it reads, for "&#" and ";" (put back once drawn), put together from their numbers. */
 const STAND_IN = { number: String.fromCharCode(0xfb02, 0xb0, 0xb0), end: String.fromCharCode(0xb6, 0xdf) };
 /** A diagram whose own CSS is `css`, in its first line's settings. */
@@ -106,6 +108,12 @@ const WAYS: Record<string, (host: string) => string[]> = {
   // R21-8: YAML's escaped line break.
   "in the front matter's CSS, broken by YAML's escaped line break": (host) =>
     withFrontCss(`span,div,p{background-image:url(https:${BS}`, `    //${host}/break.png?q=41500)}`),
+  // Batch 27, G21-1's guard: spellings the scan still didn't read. The guard no longer depends on it reading them.
+  "in a label's picture, a tab written as it is inside its scheme": (host) => ["flowchart LR", `  A[Offer] --> B["<img src='ht${TAB}tps:/${host}/tab-scheme.png?q=41500'>"]`],
+  "in the front matter's CSS, an image set whose scheme holds a YAML tab": (host) =>
+    withFrontCss(`span,div,p{background-image:image-set('ht${BS}ttps:/${host}/yaml-set.png?q=41500' 1x)}`),
+  "in the front matter's CSS, a quoted address with a tab written as it is inside its scheme": (host) =>
+    withFrontCss(`span,div,p{background-image:url('ht${TAB}tps:/${host}/front-tab.png?q=41500')}`),
 };
 
 for (const [way, code] of Object.entries(WAYS)) {
@@ -173,5 +181,42 @@ for (const [way, code] of Object.entries(CUT_SHORT)) {
     await web.close();
     expect(before).toEqual([]);
     expect(asked).toEqual([shown]);
+  });
+}
+
+// Batch 27, G21-1's guard: where the scan reads an address other than the one
+// the drawing asks for (here a backslash before the host's digits, which the
+// scan reads as a character by number and the browser as a slash), his click
+// shows the address the marker says and nothing else: the web is asked for
+// nothing he wasn't shown.
+const READ_OTHERWISE: Record<string, (origin: string) => string[]> = {
+  "a backslash before the host's digits": (origin) => [
+    "flowchart LR",
+    `  A[Offer] --> B["<img src='${origin.replace("https://", `https:/${BS}`)}/other.png?q=41500'>"]`,
+  ],
+};
+
+for (const [way, code] of Object.entries(READ_OTHERWISE)) {
+  test(`his click on a diagram's marker asks the web for nothing but the address it shows: ${way}`, async () => {
+    const web = await pictureServer();
+    const run = await openText(PLAN, { name: "plan.md" });
+    await trustLocalServer(run.app);
+    const { session } = await AgentSession.start(run.dataDir, "claude-code");
+    await agentAdds(run, session, ["```mermaid", ...code(web.origin), "```"].join("\n"));
+    const diagram = run.page.locator(".doc:not([hidden]) .page.editor .diagram");
+    await expect(diagram.locator(".diagram-picture svg")).toBeVisible({ timeout: 15_000 });
+    await diagram.scrollIntoViewIfNeeded();
+    await expect(diagram.locator(".picture.waiting")).toHaveCount(1);
+    const shown = (await diagram.locator(".picture.waiting .picture-waiting-text").innerText()).replace("Picture from the web, not shown: ", "").trim();
+    const before = [...web.asked];
+    await diagram.getByRole("button", { name: /^Show picture/ }).click();
+    await expect(diagram.locator(".picture.waiting")).toHaveCount(0);
+    await run.page.waitForTimeout(2500);
+    const asked = web.asked.map((path) => web.origin + path);
+    await run.app.close();
+    await session.stop();
+    await web.close();
+    expect(before).toEqual([]);
+    expect(asked.filter((address) => address !== shown)).toEqual([]);
   });
 }

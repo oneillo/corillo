@@ -1,4 +1,4 @@
-// How much Corillo keeps beside each document as the work goes on (Orlando,
+// How much Corillo keeps beside each document as the work goes on (the owner,
 // 2026-11-09: "if we save too much information, the amount of info per
 // markdown document and total disk space required to do this balloons
 // quickly"). Long sessions are played through the real history and comment

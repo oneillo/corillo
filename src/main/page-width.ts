@@ -1,6 +1,6 @@
 // View > Page Width: Standard keeps the text in a comfortable column, as on
 // paper; Wide lets it span the space beside the side panel, keeping the page's
-// margins either side, up to about 100 characters a line (Orlando). The saved
+// margins either side, up to about 100 characters a line (the owner). The saved
 // values stay "fixed" and "fill", so earlier settings still apply. The same for every document, and
 // remembered between launches in the data folder's view.json.
 import { BrowserWindow, ipcMain, type MenuItemConstructorOptions } from "electron";

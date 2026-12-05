@@ -1,4 +1,4 @@
-// The toolbar keeps to one row at any width (Orlando, 2026-11-09). Its items
+// The toolbar keeps to one row at any width (the owner, 2026-11-09). Its items
 // sit in groups of like with like; as the window narrows, the named buttons
 // show just their icons, then the least used move, in a set order, into More
 // right after the writing buttons, where each does exactly what its button does.
@@ -253,7 +253,7 @@ async function rooms(page: Page, item: Locator, border: number): Promise<{ left:
   }, png);
 }
 
-// Roadmap Batch 9, item 7 (Orlando, 2026-11-12, of the box showing "Heading 1": "The dropdown arrow here is touching
+// Roadmap Batch 9, item 7 (the owner, 2026-11-12, of the box showing "Heading 1": "The dropdown arrow here is touching
 // the right line. It needs some margin on the right"): as much room right of the arrow as left of the words, and the
 // toolbar's menus the same.
 test("the paragraph style box has as much room right of its arrow as left of its words, wide and narrow, light and dark; the Insert, Table and Export menus match", async () => {
@@ -360,7 +360,7 @@ test("More shows only when something is in it, and lists exactly what's missing 
   await run.app.close();
 });
 
-// Orlando, 2026-11-09
+// The owner, 2026-11-09
 test("More sits right after the writing buttons, beside most of what goes into it, not at the far right", async () => {
   const run = await openText(DOC);
   const { page } = run;

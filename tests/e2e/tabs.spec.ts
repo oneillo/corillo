@@ -580,7 +580,7 @@ test("the menus have no developer tools", async () => {
   await run.app.close();
 });
 
-// Moving a tab (roadmap Batch 10, item 1). Orlando, 2026-11-13: "Can we also ensure that in Corillo you
+// Moving a tab (roadmap Batch 10, item 1). The owner, 2026-11-13: "Can we also ensure that in Corillo you
 // can move tabs around? To change how they're ordered." By dragging it along the bar, or with a key.
 
 /** Window > Move Tab Left and Move Tab Right: whether each applies now. */

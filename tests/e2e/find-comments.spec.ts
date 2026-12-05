@@ -6,7 +6,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openText, expectFile, cursorAtEnd, selectText, settle, EDITOR, type Running } from "./helpers";
+import { openText, expectFile, cursorAtEnd, selectText, settle, findMarks, EDITOR, type Running } from "./helpers";
 import { longSession } from "../fixtures/long-history";
 
 const PANEL = ".doc:not([hidden]) .comments-panel";
@@ -51,7 +51,7 @@ test("the bar counts matches in the comments too, and Return goes on from the la
   await page.keyboard.press("Meta+F");
   await findField(page).fill("cat");
   await expect(count(page)).toHaveText("1 of 1 · 2 in comments");
-  await expect(page.locator(`${EDITOR} .find-match.current`)).toHaveText("cat");
+  await expect.poll(() => findMarks(page).then((m) => m.current)).toEqual(["cat"]);
 
   // Past the last match in the text: the cards, in the order the panel lists them (the resolved one's words come first).
   await findField(page).press("Enter");
@@ -59,7 +59,7 @@ test("the bar counts matches in the comments too, and Return goes on from the la
   await expect(card(page, "No cat sat here")).toBeVisible();
   await expect(card(page, "No cat sat here")).toHaveClass(/active/);
   expect(await marked(page)).toEqual({ current: ["cat"], others: ["cat"], card: "No cat sat here, it was a fox." });
-  await expect(page.locator(`${EDITOR} .find-match.current`)).toHaveCount(0);
+  await expect.poll(() => findMarks(page).then((m) => m.current.length)).toBe(0);
   // The keyboard stays in the bar.
   await expect(findField(page)).toBeFocused();
 
@@ -72,7 +72,7 @@ test("the bar counts matches in the comments too, and Return goes on from the la
   // Round to the text.
   await findField(page).press("Enter");
   await expect(count(page)).toHaveText("1 of 1 · 2 in comments");
-  await expect(page.locator(`${EDITOR} .find-match.current`)).toHaveText("cat");
+  await expect.poll(() => findMarks(page).then((m) => m.current)).toEqual(["cat"]);
   expect((await marked(page)).current).toEqual([]);
 
   // Backwards from the text: the last match in the cards.

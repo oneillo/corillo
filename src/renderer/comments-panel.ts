@@ -22,16 +22,16 @@ import type { Node as DocNode } from "prosemirror-model";
 import type { EditorView } from "prosemirror-view";
 import { anchorFor, textIndex, type Anchor, type TextIndex } from "../core/anchors";
 import { waitingForPerson, type Message, type PassNote, type Thread } from "../core/comments";
-import type { ChangeAnchorReport, CorilloApi } from "../preload/preload";
+import type { CorilloApi } from "../preload/preload";
 import { commentPlugin, commentRanges, commentsKey, withRanges, DRAFT, type CommentRanges, type Cut, type Range, type RangeAction } from "./comments";
 import { el, textButton, type Card } from "./comments-panel-cards";
-import { isBox } from "./comments-panel-keyboard";
-import { CardFind, COMMENT_MARKS, COMMENTS_WANTED, MARGIN } from "./comments-panel-find";
+import { CardKeyboard, isBox } from "./comments-panel-keyboard";
+import { caretLine } from "./caret-line";
+import { CardFinder, COMMENT_MARKS, COMMENTS_WANTED, MARGIN, type FindableCard } from "./comments-panel-find";
 import { carryThroughHistory, findEvery, findText, placeGaps, placesToTell, putBack, putInBy, refindLost, sameAnchor } from "./comments-panel-places";
 import { agentColours, pickColour, type AgentColour } from "../core/agents";
-import type { ChangeSpan } from "../core/change-links";
-import { choicesOf, optionsOf, standing, type Choice } from "../core/options";
-import { anchorsOf, changeMarks, changePlugin, placeSpans, present, withChanges, type ChangeAction, type MarkedSpan } from "./change-marks";
+import { changeMarks, changePlugin, present, withChanges } from "./change-marks";
+import { AgentChanges } from "./comments-panel-changes";
 import { sideHandle } from "./columns";
 import { forgetResolvedIn, justDone } from "./undo-resolve";
 import { keptThrough } from "../core/undo-through";
@@ -87,41 +87,6 @@ export interface CommentsHost {
   applyText(texts: readonly string[]): boolean;
 }
 
-/** Copied from a comment box, to find the line its cursor is on. */
-const COPIED = [
-  "fontFamily", "fontSize", "fontWeight", "fontStyle", "lineHeight", "letterSpacing", "wordSpacing", "tabSize",
-  "textTransform", "whiteSpace", "overflowWrap", "wordBreak",
-] as const;
-
-/** Where the line with the cursor is in a comment box, on screen. */
-function caretLine(box: HTMLTextAreaElement): { top: number; bottom: number } {
-  const style = getComputedStyle(box);
-  const copy = document.createElement("div");
-  for (const name of COPIED) copy.style[name] = style[name];
-  const left = parseFloat(style.paddingLeft) || 0;
-  const right = parseFloat(style.paddingRight) || 0;
-  Object.assign(copy.style, {
-    position: "absolute",
-    top: "0",
-    left: "-10000px",
-    visibility: "hidden",
-    boxSizing: "content-box",
-    padding: "0",
-    width: `${Math.max(0, box.clientWidth - left - right)}px`,
-  });
-  const head = box.selectionDirection === "backward" ? box.selectionStart : box.selectionEnd;
-  const marker = document.createElement("span");
-  marker.textContent = "\u200B";
-  copy.append(box.value.slice(0, head), marker);
-  document.body.append(copy);
-  const offset = marker.offsetTop;
-  copy.remove();
-  const rect = box.getBoundingClientRect();
-  const lineHeight = parseFloat(style.lineHeight) || (parseFloat(style.fontSize) || 13) * 1.4;
-  const top = rect.top + box.clientTop + (parseFloat(style.paddingTop) || 0) + offset - box.scrollTop;
-  return { top, bottom: top + lineHeight };
-}
-
 /** Keys that move the cursor in a comment box without typing. */
 const NAVIGATION = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End"]);
 
@@ -141,21 +106,6 @@ export interface Draft {
 
 /** What reaches the document's selection even with the keyboard on a card (see onCardEdit). */
 const CARD_EDITS = ["cut", "paste", "beforeinput"] as const;
-
-/**
- * How far (in characters) an agent's change's place may drift before Corillo
- * is told, when nothing but its place moved: typing above it moves it without
- * changing its words or the words around them, and the place only breaks ties
- * between repeats of the same words in the same surroundings. A comment's
- * place is told at every pause instead (roadmap Batch 18, W-S2): there the
- * tie decides which copy of repeated words the comment is on if Corillo
- * stops without closing, and a stale place could last the whole session.
- */
-const DRIFT = 300;
-
-/** The same words in the same surroundings, moved by less than DRIFT. */
-const movedALittle = (a: Anchor, b: Anchor | null | undefined) =>
-  !!b && a.quote === b.quote && a.prefix === b.prefix && a.suffix === b.suffix && Math.abs(a.offset - b.offset) < DRIFT;
 
 /** Why a Send didn't reach the agent, said beside Copy for it (B2-01, B2-04). */
 function lostWords(lost: { agent: string; why: "stopped" | "failed" }, copyFor: string): string {
@@ -211,7 +161,7 @@ export function whenCommentsDrawn(listener: (panel: DocComments) => void): void 
  */
 export const TEXT_HISTORY = "corillo-text-history";
 
-export class DocComments extends CardFind {
+export class DocComments extends CardKeyboard {
   /** The panel, to the right of the page. It scrolls on its own. */
   readonly el: HTMLElement;
   /** The panel's left edge, which can be dragged to make it wider or narrower. Goes just before the panel. */
@@ -298,27 +248,18 @@ export class DocComments extends CardFind {
   };
   /** What the comment boxes' @ lists offer (see mentions.ts). */
   protected readonly mentions: MentionSource;
+  /** Find in the cards (comments-panel-find.ts). */
+  private readonly finder: CardFinder;
 
   // Agents' changes for comments (see change-marks.ts and core/change-links.ts) ------------
   /** Agents' notes about their passes, waiting for the person, oldest first (roadmap Batch 2, item 3). */
   protected notes: PassNote[];
-  /** What each owner's change was when it was last found in the text, so it's found again only when it changes. */
-  private located = new Map<string, string>();
+  /** Agents' changes for the comments, found in the text (comments-panel-changes.ts). */
+  protected readonly agentChanges: AgentChanges;
   /** Comments whose deleted words came back (Undo, say): their gap is cleared when anchors are next saved. */
   private regained = new Set<string>();
   /** For comments whose words were deleted while the document is open: what was taken with them, so putting it back brings the comment back. */
   private cuts = new Map<string, Cut>();
-  /** The person's edits moved changes since Corillo was last told where they are. */
-  private changesMoved = false;
-  /**
-   * Each comment with one of an agent's options chosen that's in the text
-   * now: its reply and the choice (see `standing` in core/options.ts). Its
-   * card says "You chose" and lights the text the choice changed; once Undo
-   * takes it out, the agent's own change is lit again (review of Batch 3, B3-R04).
-   */
-  protected standingChoices = new Map<string, { messageId: string; choice: Choice }>();
-  /** What the standing choices were worked out from: the document, and the choices kept on open comments. */
-  private choicesSeen: { doc: DocNode | null; kept: string } = { doc: null, kept: "" };
   private lastChange: { selected: string | null; before: boolean } = { selected: null, before: false };
   /** The panel's note goes at the next edit or comment too, not only after a while (Copied, say). */
   private goesOnEdit = false;
@@ -351,6 +292,28 @@ export class DocComments extends CardFind {
     notes: PassNote[] = [],
   ) {
     super();
+    const panel = this;
+    this.finder = new CardFinder({
+      get el() {
+        return panel.el; // made just below
+      },
+      host,
+      threads: () => this.threads,
+      notes: () => this.notes,
+      commentCard: (id) => this.cards.get(id)?.el,
+      noteCard: (id) => this.noteCards.get(id),
+      showsResolved: () => this.showResolved,
+      showAnyway: () => (this.shownAnyway = !this.panelShown || this.shownAnyway),
+      holdCard: (card, change) => this.holdCard(card, change),
+      setActive: (id) => this.setActive(id),
+      render: () => this.render(),
+      read: (id) => this.read(id),
+      changeSpans: (owner) => this.agentChanges.spans(owner),
+      revealCard: (id) => this.revealCard(id),
+      sight: () => this.sight(),
+      keyboardTo: (id) => this.keyboardTo(id),
+    });
+    this.agentChanges = new AgentChanges({ host, threads: () => this.threads, keepThreads: (kept) => (this.threads = kept) });
     this.threads = threads;
     this.notes = notes;
     for (const t of threads) this.messageCounts.set(t.id, t.messages.length);
@@ -371,7 +334,7 @@ export class DocComments extends CardFind {
     // A heading row like the History panel's, lined up with the top of the page.
     const head = el("div", "panel-head");
     head.append(el("h2", "", "Comments"), this.resolvedRow);
-    // New comment, always there (Orlando, 2026-11-12: "Commments are core to how the app works...so we want to make
+    // New comment, always there (the owner, 2026-11-12: "Commments are core to how the app works...so we want to make
     // that easy to do."): on the selected words, or on the whole document. A quiet button: Send is the main one.
     const newComment = (this.newCommentButton = el("button", "comment-button comments-new", "New comment"));
     newComment.type = "button";
@@ -435,7 +398,7 @@ export class DocComments extends CardFind {
       if (card instanceof HTMLElement && card.classList.contains("comment-card")) card.removeAttribute("tabindex");
     });
     // A resolved comment's card Find closed on goes once the keyboard leaves it.
-    this.el.addEventListener("focusout", () => queueMicrotask(() => !this.foundHeld && this.letGoFound()));
+    this.el.addEventListener("focusout", () => queueMicrotask(() => !this.finder.holdsFound && this.letGoFound()));
     this.mentions = {
       api: host.api,
       onDoc: () => this.agents,
@@ -555,7 +518,7 @@ export class DocComments extends CardFind {
   // Comments from the app ---------------------------------------------------------
 
   setThreads(threads: Thread[]): void {
-    this.findStamp = {};
+    this.finder.changed();
     const known = new Set(this.threads.map((t) => t.id));
     // An agent's new comment or reply shows the panel, even if the person hid it.
     const counts = new Map(threads.map((t) => [t.id, t.messages.length]));
@@ -615,15 +578,15 @@ export class DocComments extends CardFind {
     }
     if (actions.length) view.dispatch(withRanges(view.state.tr, ...actions));
     if (missing) this.scheduleAnchorSave();
-    this.checkChoices();
-    this.locateChanges(false);
+    this.agentChanges.checkChoices();
+    this.agentChanges.locate(false);
     placeGaps(view, this.threads);
     this.render();
   }
 
   /** Agents' notes waiting for the person changed: one was left, or marked done. */
   setNotes(notes: PassNote[]): void {
-    this.findStamp = {};
+    this.finder.changed();
     this.notes = notes;
     // A note marked done is no longer in focus.
     const view = this.host.view();
@@ -657,7 +620,7 @@ export class DocComments extends CardFind {
     if (tr.docChanged) {
       if (this.goesOnEdit) this.hideNote();
       this.scheduleAnchorSave();
-      if (changeMarks(view.state).spans.size) this.changesMoved = true;
+      this.agentChanges.edited(view.state);
     }
     let changed = value.lost.length > 0;
     for (const [id, cut] of value.cut) this.cuts.set(id, cut);
@@ -665,7 +628,7 @@ export class DocComments extends CardFind {
     if (tr.docChanged && isHistoryTransaction(tr)) {
       if (carryThroughHistory(view, tr, this.placesWere, this.choicePlaces)) changed = true;
       if (refindLost(view, this.threads, putInBy(tr, view.state.doc), this.regained, this.notFound)) changed = true;
-      this.locateChanges(true); // and of an agent's change
+      this.agentChanges.locate(true); // and of an agent's change
     } else if (tr.docChanged) {
       // The Markdown text's own Undo or Redo of a choice, as the editor's are.
       if (tr.getMeta(TEXT_HISTORY) && carryThroughHistory(view, tr, this.placesWere, this.choicePlaces)) changed = true;
@@ -708,196 +671,11 @@ export class DocComments extends CardFind {
     if (refindLost(this.host.view(), this.threads, putInBy(tr, this.host.view().state.doc), this.regained, this.notFound)) this.render();
   }
 
-  // Agents' changes --------------------------------------------------------------------
-
-  /** Each comment with a change, by owner, as stored. */
-  private changeOwners(): Map<string, { round: number; spans: ChangeSpan[] }> {
-    const owners = new Map<string, { round: number; spans: ChangeSpan[] }>();
-    for (const t of this.threads) {
-      const shown = this.shownChange(t);
-      if (shown?.spans.length) owners.set(t.id, shown);
-    }
-    return owners;
-  }
-
-  /**
-   * The change a comment's card lights up: the text an option the person
-   * chose changed, while that choice is in the text, else the agent's latest
-   * round. A choice's round is -1, so it's never taken for the agent's.
-   */
-  protected shownChange(t: Thread): { round: number; agent: string; at?: string; spans: ChangeSpan[] } | undefined {
-    const chosen = this.standingChoices.get(t.id)?.choice;
-    if (chosen?.spans.length) return { round: -1, agent: "You", spans: chosen.spans };
-    return t.change;
-  }
-
-  /** The choices kept on open comments, in short, to tell when they change. */
-  private keptChoices(): string {
-    let out = "";
-    for (const t of this.threads) {
-      if (t.status !== "open") continue;
-      for (const m of t.messages) if (m.choices?.length) out += `${t.id}/${m.id}:${m.choices.map((c) => `${c.option}@${c.at}`).join(",")};`;
-    }
-    return out;
-  }
-
-  /**
-   * Work out again which options chosen are in the text, if the document or
-   * the choices kept changed since: when the comments come in, and after a
-   * pause in typing (Undo, say), never on each keystroke. The text is read
-   * only when an open comment has a choice. Whether what's standing changed.
-   */
-  private checkChoices(): boolean {
-    const kept = this.keptChoices();
-    const doc = this.host.view().state.doc;
-    if (kept === this.choicesSeen.kept && (!kept || doc === this.choicesSeen.doc)) return false;
-    this.choicesSeen = { doc, kept };
-    const next = new Map<string, { messageId: string; choice: Choice }>();
-    if (kept) {
-      const text = this.host.text();
-      for (const t of this.threads) {
-        if (t.status !== "open") continue;
-        for (const m of t.messages) {
-          const choices = choicesOf(m);
-          const now = choices.length ? standing(text, optionsOf(m), choices) : null;
-          if (now) next.set(t.id, { messageId: m.id, choice: now.choice });
-        }
-      }
-    }
-    const said = (map: Map<string, { messageId: string; choice: Choice }>) =>
-      [...map].map(([id, c]) => `${id}/${c.messageId}:${c.choice.option}@${c.choice.at}`).join(";");
-    const changed = said(next) !== said(this.standingChoices);
-    this.standingChoices = next;
-    return changed;
-  }
-
-  /**
-   * Find agents' changes in the text: all of them after the text was replaced,
-   * otherwise only those that are new or changed since they were last found.
-   */
-  private locateChanges(all: boolean): void {
-    const view = this.host.view();
-    if (!view) return;
-    const doc = view.state.doc;
-    let index: TextIndex | null = null;
-    const owners = this.changeOwners();
-    const signature = (o: { round: number; spans: ChangeSpan[] }) => `${o.round}:${JSON.stringify(o.spans)}`;
-    const actions: ChangeAction[] = [];
-    if (all) {
-      const spans: Record<string, MarkedSpan[]> = {};
-      if (owners.size) index = textIndex(doc);
-      for (const [owner, o] of owners) spans[owner] = placeSpans(doc, o.spans, index!);
-      this.located = new Map([...owners].map(([owner, o]) => [owner, signature(o)]));
-      actions.push({ type: "reset", spans });
-    } else {
-      for (const [owner, o] of owners) {
-        const sig = signature(o);
-        if (this.located.get(owner) === sig) continue;
-        index ??= textIndex(doc);
-        actions.push({ type: "set", owner, spans: placeSpans(doc, o.spans, index) });
-        this.located.set(owner, sig);
-      }
-      for (const owner of [...this.located.keys()]) {
-        if (owners.has(owner)) continue;
-        actions.push({ type: "remove", owner });
-        this.located.delete(owner);
-      }
-    }
-    if (actions.length) view.dispatch(withChanges(view.state.tr, ...actions));
-  }
-
-  /**
-   * Tell Corillo where the person's edits moved agents' changes, so they're
-   * found next time: only the changes that moved, and after a pause in typing
-   * (`lazy`) not those that only moved a little.
-   */
-  private saveChangeAnchors(lazy = false): void {
-    if (!this.changesMoved) return;
-    this.changesMoved = false;
-    const view = this.host.view();
-    const marks = changeMarks(view.state);
-    const doc = view.state.doc;
-    const index = textIndex(doc);
-    const report: ChangeAnchorReport = { threads: {} };
-    let later = false;
-    const moved = (spans: ChangeSpan[], owner: string) => {
-      const marked = marks.spans.get(owner);
-      if (!marked) return null;
-      const anchors = anchorsOf(doc, marked, spans.length, index);
-      const same = (close: (a: Anchor, b: Anchor) => boolean) => anchors.every((a, i) => a === null || (a !== false && close(a, spans[i].anchor)));
-      if (same(sameAnchor)) return null;
-      if (lazy && same(movedALittle)) {
-        later = true; // told exactly next time the text is replaced, or the tab closes
-        return null;
-      }
-      // The stored list loses spans whose words the person deleted; the editor's keeps them, marked gone.
-      const next: ChangeSpan[] = [];
-      spans.forEach((s, i) => {
-        const a = anchors[i];
-        if (a !== false) next.push(a ? { ...s, anchor: a } : s);
-      });
-      return { anchors, next };
-    };
-    this.threads = this.threads.map((t) => {
-      // A choice in the text is what's marked: the agent's change waits, as it was, for the choice to be taken out.
-      if (!t.change?.spans.length || this.standingChoices.get(t.id)?.choice.spans.length) return t;
-      const m = moved(t.change.spans, t.id);
-      if (!m) return t;
-      report.threads[t.id] = { round: t.change.round, anchors: m.anchors };
-      const change = { ...t.change, spans: m.next };
-      this.located.set(t.id, `${change.round}:${JSON.stringify(change.spans)}`);
-      return { ...t, change };
-    });
-    if (later) this.changesMoved = true;
-    if (Object.keys(report.threads).length) this.host.api.saveChangeAnchors(this.host.id, report);
-    // Where spans were dropped, the stored list is shorter: find the rest again so their places line up.
-    const shrank = [...marks.spans].filter(([, list]) => list.some((s) => s.gone)).map(([owner]) => owner);
-    if (shrank.length) {
-      for (const owner of shrank) this.located.delete(owner);
-      this.locateChanges(false);
-    }
-  }
+  // Agents' changes (comments-panel-changes.ts) -------------------------------------------
 
   /** Show or hide what the selected change's text said before. */
   toggleBefore(on?: boolean): void {
-    const view = this.host.view();
-    const marks = changeMarks(view.state);
-    if (!marks.selected) return;
-    const show = on ?? !marks.before;
-    view.dispatch(withChanges(view.state.tr, { type: "before", on: show }));
-    if (show) this.revealBefore(marks.selected);
-  }
-
-  /**
-   * The old words just shown, in sight, unless some already are. They're drawn
-   * where the agent changed the text, which can be far from what's on screen:
-   * for a comment on the whole document, the page stayed at the top while they
-   * showed further down (Orlando, 2026-11-11: "When I click on it, I don't see
-   * anything happening.").
-   */
-  private revealBefore(owner: string): void {
-    const view = this.host.view();
-    const gap = changeMarks(view.state).gaps.get(owner);
-    const places = present(this.changeSpans(owner))
-      .filter((s) => s.removed.replaceAll(PICTURE_STAND_IN, "").trim() && !(gap && s.point))
-      .map((s) => s.from);
-    if (gap?.text.replaceAll(PICTURE_STAND_IN, "").trim()) places.push(gap.pos);
-    if (!places.length) return;
-    const pane = view.dom.closest<HTMLElement>(".canvas");
-    if (pane?.checkVisibility()) {
-      const seen = pane.getBoundingClientRect();
-      const inSight = [...view.dom.querySelectorAll("del.change-before")].some((d) => {
-        const r = d.getBoundingClientRect();
-        return r.height > 0 && r.bottom > seen.top && r.top < seen.bottom;
-      });
-      if (inSight) return;
-    }
-    this.host.reveal(Math.min(...places));
-  }
-
-  /** Where an owner's change is in the text now (empty if it isn't). */
-  protected changeSpans(owner: string): MarkedSpan[] {
-    return changeMarks(this.host.view().state).spans.get(owner) ?? [];
+    this.agentChanges.toggleBefore(on);
   }
 
   /**
@@ -910,7 +688,7 @@ export class DocComments extends CardFind {
     findEvery(this.host.view(), this.threads, this.draft, focus, this.regained, this.notFound);
     placeGaps(this.host.view(), this.threads, true);
     this.saveAnchorsNow();
-    this.locateChanges(true);
+    this.agentChanges.locate(true);
     this.render();
   }
 
@@ -949,10 +727,10 @@ export class DocComments extends CardFind {
       }
     }
     if (any) this.host.api.saveCommentAnchors(this.host.id, changes);
-    this.saveChangeAnchors(lazy);
+    this.agentChanges.saveAnchors(lazy);
     // An option chosen taken out with Undo, or put back with Redo: its card says so, and lights what's in the text.
-    if (this.checkChoices()) {
-      this.locateChanges(false);
+    if (this.agentChanges.checkChoices()) {
+      this.agentChanges.locate(false);
       requote = true;
     }
     if (requote) this.render(); // each card quotes the words it's on now
@@ -1175,6 +953,43 @@ export class DocComments extends CardFind {
   /** The cursor moved in the Markdown view's text, into a comment's words or out of them. */
   cursorIn(id: string | null): void {
     this.setActive(id);
+  }
+
+  // Find in the cards (find.ts asks the panel; comments-panel-find.ts answers) ------------
+
+  /** Changes whenever what Find looks in does. */
+  get searchStamp(): object {
+    return this.finder.searchStamp;
+  }
+
+  /** What Find looks in, card by card (see CardFinder.findable). */
+  findable(): FindableCard[] {
+    return this.finder.findable();
+  }
+
+  /** Where a card shows one of the words Find looks in, if the card is drawn. */
+  findablePart(id: string, key: string): HTMLElement | null {
+    return this.finder.findablePart(id, key);
+  }
+
+  /** Find is on a match in this card: it comes into focus and into sight (see CardFinder.showFound). */
+  showFound(id: string): void {
+    this.finder.showFound(id);
+  }
+
+  /** Bring a match Find marks in a card into sight in the panel. */
+  revealFound(box: DOMRect): void {
+    this.finder.revealFound(box);
+  }
+
+  /** Find closed on a match in this card: the keyboard rests on it. */
+  restOnFound(id: string): void {
+    this.finder.restOnFound(id);
+  }
+
+  /** Find moved off a resolved comment's card, or closed: it's hidden again, once the keyboard isn't on it. */
+  letGoFound(): void {
+    this.finder.letGoFound();
   }
 
   // Keeping cards and the caret in sight --------------------------------------------------
@@ -1454,7 +1269,7 @@ export class DocComments extends CardFind {
     });
     this.read(id);
     // The change first, where there is one; otherwise the comment's own text (or where it was).
-    const first = present(this.changeSpans(id)).sort((a, b) => a.from - b.from)[0];
+    const first = present(this.agentChanges.spans(id)).sort((a, b) => a.from - b.from)[0];
     if (first) this.host.reveal(first.from);
     else if (!note) this.revealText(id);
     this.revealCard(id);
@@ -1574,7 +1389,7 @@ export class DocComments extends CardFind {
     const ranges = commentRanges(view.state).ranges;
     const gaps = changeMarks(view.state).gaps;
     const placeOf = (id: string) => ranges.get(id)?.from ?? gaps.get(id)?.pos ?? null;
-    const visible = this.threads.filter((t) => t.status === "open" || this.showResolved || t.id === this.foundResolved);
+    const visible = this.threads.filter((t) => t.status === "open" || this.showResolved || t.id === this.finder.foundResolved);
     const ordered = orderThreads(visible, placeOf);
 
     // From the top: agents' notes, then the cards with no place in the text

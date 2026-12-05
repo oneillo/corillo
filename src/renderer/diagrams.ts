@@ -136,6 +136,8 @@ export class DiagramView implements NodeView {
   /** A marker for each picture from the web in the diagram that waits for the person (roadmap Batch 18, the review's R18-2). */
   private waiting: HTMLElement;
   private shownWaiting = "";
+  /** The web addresses in the code to draw that don't wait: the app is told of them before it's drawn (G21-1's guard). */
+  private toDraw: string[] = [];
   private toggle: HTMLButtonElement;
   private drawn = "";
   private near = false;
@@ -219,7 +221,8 @@ export class DiagramView implements NodeView {
    * with its address and Show picture above the drawing.
    */
   private drawable(): string {
-    const { code, waiting } = withoutWaiting(this.node.textContent, (a) => this.store.waits(a));
+    const { code, waiting, drawn } = withoutWaiting(this.node.textContent, (a) => this.store.waits(a));
+    this.toDraw = drawn;
     const key = waiting.join("\n");
     if (key !== this.shownWaiting) {
       this.shownWaiting = key;
@@ -242,7 +245,8 @@ export class DiagramView implements NodeView {
     }
     this.dom.classList.add("drawing");
     this.notLoaded = false;
-    this.done = drawing(code)
+    const ready = this.store.ready(this.toDraw); // the drawing may ask the web for these: the app is told first
+    this.done = (ready ? ready.then(() => drawing(code)) : drawing(code))
       .then((svg) => {
         if (code !== this.drawn) return;
         this.dom.classList.remove("drawing", "has-error");

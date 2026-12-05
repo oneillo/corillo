@@ -1,5 +1,5 @@
 // Moving a tab by dragging it along the tab bar (roadmap Batch 10, item 1).
-// Orlando, 2026-11-13: "Can we also ensure that in Corillo you can move tabs
+// The owner, 2026-11-13: "Can we also ensure that in Corillo you can move tabs
 // around? To change how they're ordered."
 //
 // The tab lifts and follows the pointer sideways; the others slide aside to

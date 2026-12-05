@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeNotices } from "./notices.mjs";
+import { withoutComments } from "./strip-comments.mjs";
 
 // Every path below is the checkout's, wherever the build is run from.
 const root = join(import.meta.dirname, "..");
@@ -57,6 +58,20 @@ const builds = [diagrams, ...(await Promise.all([
   build({ ...common, entryPoints: ["src/renderer/about.ts"], outfile: "dist/about.js", platform: "browser", format: "iife", target: "chrome120" }),
 ]))];
 
+// The comments come out of the app's own scripts and style sheets: they are
+// notes for whoever works on the code, and stay in the source. Each file is
+// checked to be the same code without them, or kept as it was. The diagram
+// engine is minified already.
+const SCRIPTS = ["main.cjs", "preload.cjs", "app.js", "help.js", "help-preload.cjs", "mcp.cjs", "export-page.js", "export-preload.cjs", "about-preload.cjs", "about.js"];
+const STYLES = ["style.css", "export.css", "about.css"];
+await Promise.all(
+  [...SCRIPTS.map((f) => [`dist/${f}`, f]), ...STYLES.map((f) => [`src/renderer/${f}`, f])].map(async ([from, f]) => {
+    const { text, problem } = await withoutComments(readFileSync(from, "utf8"), f.endsWith(".css") ? "css" : "js");
+    if (problem) console.warn(`Kept the comments in dist/${f}: taking them out failed (${problem}).`);
+    writeFileSync(`dist/${f}`, text);
+  }),
+);
+
 // Each page and the scripts it may run.
 const PAGES = {
   "index.html": ["app.js", "diagrams.js"],
@@ -74,10 +89,8 @@ for (const [page, scripts] of Object.entries(PAGES)) {
   html = html.replace(tag, `<script src="${scripts[0]}" integrity="${hashes[0]}">`);
   writeFileSync(`dist/${page}`, html);
 }
-cpSync("src/renderer/style.css", "dist/style.css");
 cpSync("src/renderer/help-images", "dist/help-images", { recursive: true }); // the pictures in Help
 cpSync("src/renderer/fonts", "dist/fonts", { recursive: true }); // the page font, with its licence
-for (const f of ["export.css", "about.css"]) cpSync(`src/renderer/${f}`, `dist/${f}`);
 cpSync("assets/corillo-icon.svg", "dist/corillo-icon.svg");
 
 const inputs = new Set();

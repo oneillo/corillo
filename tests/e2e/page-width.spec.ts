@@ -86,7 +86,7 @@ test("Page Width: Standard keeps a column, Wide uses the space beside the commen
   await again.app.close();
 });
 
-// Orlando, 2026-11-09
+// The owner, 2026-11-09
 test("on a big screen Wide stops at about 100 characters a line and stays centred, at any zoom", async () => {
   const run = await openText(TEXT);
   await clickMenu(run.app, "page-width-fill");

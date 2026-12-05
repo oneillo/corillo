@@ -303,7 +303,7 @@ describe("many generated documents", () => {
   });
 });
 
-// Empty lines (Orlando, 2026-11-09: "An empty line in markdown doc should show up
+// Empty lines (the owner, 2026-11-09: "An empty line in markdown doc should show up
 // as an empty line in word") ---------------------------------------------------------
 
 /** The top-level blocks as the file holds them: kind and words, or "empty" for an empty line (none after the last words). */

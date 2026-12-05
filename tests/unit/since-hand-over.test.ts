@@ -451,7 +451,7 @@ describe("what Show changes marks, in random rounds", () => {
           if (marked && t.by === "yours") found.push(`the person's "${t.w}" is marked as put in`);
           else if (!marked && t.by === "others" && steps.length === 1) found.push(`"${t.w}", put in by others, isn't marked`);
           else if (marked && t.by === "base" && !struck.includes(t.w)) {
-            // In a paragraph both changed, a stricter rule would leave these unmarked too, and others' words with them: Orlando's call (review R-13).
+            // In a paragraph both changed, a stricter rule would leave these unmarked too, and others' words with them: the owner's call (review R-13).
             (block.changed.has("yours") && block.changed.has("others") ? known : found).push(`"${t.w}", there all along, is marked as put in`);
           }
           at += t.w.length + 1;
@@ -467,7 +467,7 @@ describe("what Show changes marks, in random rounds", () => {
     // Left, and named so any change shows (review R-13): a run of changed lines, compared word by word, can pair a line
     // with the wrong one on their spaces and line ends, and the person's place goes with it (seed 1694); and in a
     // paragraph both changed, a word there all along can be marked as put in, where a stricter rule would mark fewer of
-    // others' words too: Orlando's call.
+    // others' words too: the owner's call.
     expect(wrong).toEqual([`seed 1694: the person's "mine" is marked as put in; struck through, though only the person took them out: to`]);
     expect(bothChanged).toEqual([
       `seed 740: "week", there all along, is marked as put in; "city", there all along, is marked as put in; "is", there all along, is marked as put in`,

@@ -573,7 +573,7 @@ test("the toolbar's Comments button counts the open comments, and takes turns wi
   const { page } = run;
   const tool = page.locator("#toolbar .comments-tool");
   const history = page.getByRole("button", { name: "History", exact: true });
-  // Beside Comment, in the same group (Orlando, 2026-11-09: like with like).
+  // Beside Comment, in the same group (the owner, 2026-11-09: like with like).
   await expect(page.locator("#toolbar .comment-tools .comments-tool")).toHaveCount(1);
   await expect(page.locator("#toolbar .comment-tools button").first()).toHaveAccessibleName("Comment");
   await expect(tool).toHaveAccessibleName("Comments");

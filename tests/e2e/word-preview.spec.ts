@@ -1,4 +1,4 @@
-// The page is a preview of the Word document (Orlando, 2026-11-09): how the
+// The page is a preview of the Word document (the owner, 2026-11-09): how the
 // sample document (tests/fixtures/word-preview.md) looks on the page, and what
 // the real Export menu makes of it. What Word gets, element by element, is
 // checked in tests/unit/word-preview.test.ts.

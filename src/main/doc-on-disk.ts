@@ -78,9 +78,8 @@ interface DiskHost {
   recovery: Pick<RecoveryStore, "clear">;
   historyHooks: Pick<typeof History.historyHooks, "saved" | "overwriting" | "outside">;
   replaceRecent(oldPath: string, newPath: string): void;
+  /** These wait in the document: kept in the app's own list (waiting-pictures.ts) and its records, and told to its tabs, even when keeping them throws. */
   picturesWait(storeId: string, change: { wait?: string[]; shown?: string[] }): void;
-  /** These wait in the document, in the app's own list (waiting-pictures.ts) and its records, with no tab told: the way round when picturesWait failed. */
-  keepWaiting(storeId: string, wait: string[]): void;
 }
 
 let docs: DiskHost["docs"];
@@ -91,11 +90,10 @@ let recovery: DiskHost["recovery"];
 let historyHooks: DiskHost["historyHooks"];
 let replaceRecent: DiskHost["replaceRecent"];
 let picturesWait: DiskHost["picturesWait"];
-let keepWaiting: DiskHost["keepWaiting"];
 
 /** Given its parts once, as main.ts starts (and by each unit test). */
 export function setUpDisk(host: DiskHost): void {
-  ({ docs, send, notice, store, recovery, historyHooks, replaceRecent, picturesWait, keepWaiting } = host);
+  ({ docs, send, notice, store, recovery, historyHooks, replaceRecent, picturesWait } = host);
 }
 
 /**
@@ -400,12 +398,8 @@ function everyPictureWaits(filePath: string, text: string, err: unknown): void {
   try {
     const wait = [...webPicturesOfText(text)];
     if (!wait.length) return;
-    const open = [...docs.values()].filter((d) => d.filePath === filePath);
-    try {
-      keepWaiting(open[0]?.storeId ?? store.idFor(filePath, text), wait);
-    } finally {
-      for (const d of open) send("pictures:waiting", d.id, { wait, shown: [] });
-    }
+    const open = [...docs.values()].find((d) => d.filePath === filePath);
+    picturesWait(open?.storeId ?? store.idFor(filePath, text), { wait }); // its tabs are told even if keeping them fails
   } catch (again) {
     console.error("Couldn't keep every web picture in an agent's change waiting either: the change stands as it is.", again);
   }

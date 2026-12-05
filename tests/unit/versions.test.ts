@@ -55,7 +55,7 @@ describe("versions: one editing pass is one version", () => {
     expect(h.list(id)[1].open).toBe(true);
   });
 
-  // The status bar says whose turn it is only on a document an agent has worked on (Orlando, 2026-11-09).
+  // The status bar says whose turn it is only on a document an agent has worked on (the owner, 2026-11-09).
   it("opening a document says whether an agent has a version in its history", () => {
     const { h, id } = setup();
     expect(h.seen(id, "# Plan\n\nFirst draft.\n")).toBe(false);

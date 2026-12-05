@@ -221,8 +221,27 @@ describe("connecting and opening", () => {
   it("a file that isn't there, or isn't Markdown, gets a clear answer", async () => {
     const claude = connect();
     expect(await claude.fails("open_document", { path: "/docs/missing.md" })).toContain("There's no file");
-    expect(await claude.fails("open_document", { path: "/docs/photo.png" })).toContain("Markdown files");
+    expect(await claude.fails("open_document", { path: "/docs/photo.png" })).toContain("Markdown and text files");
     expect(await claude.fails("open_document", { path: "plan.md" })).toContain("full path");
+  });
+
+  // The review of Batch 21, G21-4: the ending was checked before Corillo looked for the open document.
+  it("an agent can take a text file the person has open whatever its name ends in; a file not open is refused naming every ending (G21-4)", async () => {
+    for (const p of ["/docs/plan.text", "/docs/NOTES"]) {
+      corillo.files.set(p, PLAN_TEXT);
+      corillo.open(p); // the person opened it in Corillo
+      const claude = connect();
+      expect(await claude.ok("list_documents")).toContain(path.basename(p));
+      expect(await claude.ok("take_document", { path: p })).toContain(`You're editing ${path.basename(p)} now.`);
+      expect(await claude.ok("read_document", { path: p })).toContain("hasn't changed");
+      await claude.ok("finish_editing", { path: p });
+      claude.end();
+    }
+    corillo.files.set("/docs/other.text", PLAN_TEXT);
+    expect(await connect().fails("open_document", { path: "/docs/other.text" })).toBe(
+      "Corillo works on Markdown and text files (ending in .md, .markdown, .mdown or .txt).",
+    );
+    expect(corillo.find("/docs/other.text")).toBeNull();
   });
 
   // The review of Batch 21, R21-10: an open's words sent the person looking for a file that was never made.
@@ -1200,7 +1219,7 @@ describe("comments, for agents", () => {
     expect(await claude.fails("reply_to_comment", { path: PLAN, comment_id: idOf(t), text: "x" })).toContain("resolved");
   });
 
-  // Orlando, 2026-11-09
+  // The owner, 2026-11-09
   it("a resolved comment is closed for agents: never listed, counted or handed over, waiting or answered", async () => {
     const claude = connect();
     await claude.ok("open_document", { path: PLAN });
@@ -1293,7 +1312,7 @@ describe("comments, for agents", () => {
     expect(await claude.ok("list_comments", { path: PLAN })).toContain('on "Atlanta" (line 7)');
   });
 
-  // Orlando, 2026-11-11: he selected three numbered items and wrote "agreed"; the agent was
+  // The owner, 2026-11-11: he selected three numbered items and wrote "agreed"; the agent was
   // shown the first 160 characters, read it as a comment on the first item alone, and left the others open.
   it("a comment on several items or paragraphs is given whole, with every line it's on; a very long one says it's cut short", async () => {
     const items = [
@@ -1349,7 +1368,7 @@ describe("comments, for agents", () => {
     expect(await claude.ok("list_comments", { path: PLAN, include_answered: true })).toContain("Claude (you): Done.");
   });
 
-  // Orlando, 2026-11-09: @ to tag an agent in a comment.
+  // The owner, 2026-11-09: @ to tag an agent in a comment.
   it("a comment tagged with @ goes only to that agent, which sees whom each message was for", async () => {
     const claude = connect();
     const writer = connect("writer-tool", "Writer");
@@ -1371,7 +1390,7 @@ describe("comments, for agents", () => {
     expect(await writer.fails("reply_to_comment", { path: PLAN, comment_id: idOf(t), text: "Me again" })).toContain("isn't addressed to you");
   });
 
-  // Orlando (2026-11-09): the @ list shows which agents are connected right now.
+  // The owner (2026-11-09): the @ list shows which agents are connected right now.
   it("Corillo hears at once who is connected: as a session starts, takes its role's name, and ends", async () => {
     const claude = connect();
     const writer = connect("writer-tool");
@@ -1524,7 +1543,7 @@ describe("looking back through the versions", () => {
   });
 });
 
-// Orlando, 2026-11-09: "is there any way to see the full context of the request
+// The owner, 2026-11-09: "is there any way to see the full context of the request
 // the agent was responding to? Right now I see it cuts off." Agents asking about
 // a past pass get it in full too.
 describe("a past pass, in full, for agents", () => {

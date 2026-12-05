@@ -4,7 +4,7 @@
 // Puerto Rican tree frog whose call is two notes, the second higher and
 // rising.
 //
-// The call of a coast coquí (roadmap Batch 6, item 5: Orlando chose it of
+// The call of a coast coquí (roadmap Batch 6, item 5: the owner chose it of
 // three, "Coast is the closest. No question."). Pitch and timing are a
 // coquí's at sea level, from table 1 of Meenderink, Quiñones and Narins,
 // "Behavioural tuning in a tropical amphibian along an altitudinal gradient",

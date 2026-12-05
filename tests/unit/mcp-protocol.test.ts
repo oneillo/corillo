@@ -168,7 +168,7 @@ describe("what agents are told", () => {
       "introduce",
       "mermaid",
       "images",
-      // Each blank line is an empty line on the page and in Word (Orlando, 2026-11-09).
+      // Each blank line is an empty line on the page and in Word (the owner, 2026-11-09).
       "exactly one between paragraphs",
     ]) {
       expect(INSTRUCTIONS).toContain(phrase);

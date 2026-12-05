@@ -13,6 +13,7 @@ import { setupEveryday } from "./everyday";
 import { setupColumns } from "./columns";
 import { setupLineNumbers } from "./line-numbers";
 import { ICONS } from "./icons";
+import { setText } from "./el-with";
 import { setUpStartScreen } from "./start-screen";
 import { setUpReview } from "./review";
 import { setChangeCheck, setCommentsHidden, setNewComment } from "./comments-panel";
@@ -438,7 +439,7 @@ function renderTabs(): void {
   // The document in front, with Corillo in front, is being looked at.
   if (inFront && active?.backToYou) active.backToYou = false;
   const turns = new Map(tabs.map((tab) => [tab, tabTurn(tab)]));
-  // One document needs no tab bar: the window's title names it (Orlando).
+  // One document needs no tab bar: the window's title names it (the owner).
   document.body.classList.toggle("single-doc", tabs.length === 1);
   // The tab the keyboard is on, if it's in the bar: it keeps it once the bar is drawn again.
   const focusedId = document.activeElement?.closest<HTMLElement>(".tabs .tab")?.dataset.docId;
@@ -633,20 +634,20 @@ function updateStatus(): void {
   const notSaved = active ? (problemOf(active) ?? "") : "";
   if (notSavedTold.textContent !== notSaved) notSavedTold.textContent = notSaved;
   if (!active) {
-    wordsEl.textContent = "";
-    statusEl.textContent = "";
+    setText(wordsEl, "");
+    setText(statusEl, "");
     statusEl.dataset.state = "";
     return;
   }
-  wordsEl.textContent = everyday.wordLabel(active);
+  setText(wordsEl, everyday.wordLabel(active));
   statusEl.dataset.state = active.status;
-  statusEl.textContent = active.statusLabel();
+  setText(statusEl, active.statusLabel());
   copyPathButton.title = active.filePath;
 }
 
 /**
  * Whose turn it is, beside "Saved", once an agent has worked on the document
- * (Orlando, 2026-11-09): "With you", or "Claude is editing" with the agent's
+ * (the owner, 2026-11-09): "With you", or "Claude is editing" with the agent's
  * colour. Nothing on a document no agent has touched. With you, it counts
  * the cards with something new from an agent ("With you · 4 to read"),
  * down as each is read (roadmap Batch 1, item 2). Only what changed is
@@ -713,7 +714,7 @@ function updateCommentsButton(): void {
   const shown = !!active && commentsOnScreen(active, historyUi);
   const title = shown ? "Hide comments (⌃⌘M)" : "Show comments (⌃⌘M)";
   commentsButton.hidden = !label;
-  commentsButton.textContent = label;
+  setText(commentsButton, label);
   commentsButton.disabled = !active;
   commentsButton.setAttribute("aria-pressed", String(shown));
   commentsButton.title = title;
@@ -721,7 +722,7 @@ function updateCommentsButton(): void {
   // A badge on the icon's corner: it takes no room, so nothing on the bar moves when it comes (roadmap Batch 11, F-13).
   const count = commentsTool.querySelector<HTMLElement>(".tool-count")!;
   count.hidden = open === 0;
-  count.textContent = String(open);
+  setText(count, String(open));
   // Whether a side column shows beside the page (Comments or History), for the window's styles.
   const side = !!active && (shown || historyUi.status(active).panelOpen);
   document.body.classList.toggle("side-open", side);

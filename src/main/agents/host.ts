@@ -38,7 +38,7 @@ export interface MainParts {
   /** Corillo wrote the document's file. */
   saved(doc: MainDoc): void;
   /** These web pictures wait for the person in the document (an agent's reply options would add them). Required (G21-10). */
-  picturesWait(storeId: string, addresses: string[]): void;
+  picturesWait(storeId: string, change: { wait: string[] }): void; // only wait: an agent can never show a picture (R28-1)
   /** The file holds another app's change Corillo hasn't taken in yet: record it as Corillo records any outside change. */
   outside?(doc: MainDoc, text: string): void;
   /** The document's file isn't at its path: find out where it went (the tab follows a rename or move). */
@@ -204,7 +204,7 @@ export function setUpAgents(parts: MainParts, comments: CommentService, hooks: A
       }
     },
     picturesWait(doc, addresses) {
-      parts.picturesWait(doc.storeId, addresses);
+      parts.picturesWait(doc.storeId, { wait: addresses });
     },
     exportPlace(doc, kind) {
       return exportSuggestion(doc.filePath, kind);

@@ -280,12 +280,78 @@ const TAGS: Record<string, [string, string]> = { em: ["<em>", "</em>"], strong: 
 
 /**
  * A paragraph or heading with every Markdown character escaped and its
- * formatting as HTML, a piece of text at a time. Null for blocks it can't
- * write so (code, pictures, notes, anything else).
+ * formatting as HTML, a piece of text at a time; a quote or a list as its
+ * paragraphs and headings so written, under its own signs (as strict as a
+ * paragraph alone, make-better-3 row 64). Null for blocks it can't write so
+ * (code, pictures, notes, tables, anything else).
  */
 function escapedForm(node: Node, eol: Eol): string | null {
-  if (node.type.name !== "paragraph" && node.type.name !== "heading") return null;
-  let out = node.type.name === "heading" ? "#".repeat(node.attrs.level) + " " : "";
+  switch (node.type.name) {
+    case "paragraph":
+    case "heading":
+      return escapedLine(node, eol);
+    case "blockquote": {
+      const inside = escapedKids(node, eol);
+      return inside === null ? null : under(inside, "> ", ">", eol);
+    }
+    case "bullet_list":
+    case "ordered_list": {
+      // The list keeps its own signs ("*", "3)") and spacing, so it stays
+      // apart from a list beside it and reads back as the person wrote it.
+      const tight = node.attrs.tight !== false;
+      const items: string[] = [];
+      for (let i = 0; i < node.childCount; i++) {
+        const item = node.child(i);
+        const inside = item.type.name === "list_item" ? escapedKids(item, eol, tight) : null;
+        if (inside === null) return null;
+        const sign =
+          node.type.name === "bullet_list"
+            ? String(node.attrs.bullet || "-")
+            : `${Number(node.attrs.order ?? 1) + i}${String(node.attrs.delim || ".")}`;
+        const box = item.attrs.checked === true ? "[x] " : item.attrs.checked === false ? "[ ] " : "";
+        const indent = " ".repeat(sign.length + 1);
+        const lines = under(inside, indent, "", eol);
+        items.push(`${sign} ${box}${lines.slice(indent.length)}`.replace(/[ \t]+$/, ""));
+      }
+      return items.join(tight ? eol : eol + eol);
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * A quote's or list item's blocks written the careful way, a blank line
+ * apart; null if one can't be. In a tight list a sub-list follows the line
+ * above it with no blank line, or the list would read back loose.
+ */
+function escapedKids(node: Node, eol: Eol, tight = false): string | null {
+  let out = "";
+  for (let i = 0; i < node.childCount; i++) {
+    const child = node.child(i);
+    const kid = escapedForm(child, eol);
+    if (kid === null) return null;
+    if (i > 0) out += tight && startsTight(child) ? eol : eol + eol;
+    out += kid;
+  }
+  return out;
+}
+
+/** A sub-list that can start on the line under a paragraph: bulleted, or numbered from 1. */
+const startsTight = (n: Node) =>
+  n.type.name === "bullet_list" || (n.type.name === "ordered_list" && Number(n.attrs.order ?? 1) === 1);
+
+/** Each line of `text` under `sign` (a quote's "> ", a list item's indent); an empty line gets `bare`. */
+const under = (text: string, sign: string, bare: string, eol: Eol) =>
+  text
+    .split(eol)
+    .map((line) => (line ? sign + line : bare))
+    .join(eol);
+
+/** A paragraph or heading written the careful way (escapedForm). */
+function escapedLine(node: Node, eol: Eol): string | null {
+  const sign = node.type.name === "heading" ? "#".repeat(node.attrs.level) + " " : "";
+  let out = "";
   let ok = true;
   node.forEach((child, _offset, index) => {
     if (!ok) return;
@@ -306,7 +372,8 @@ function escapedForm(node: Node, eol: Eol): string | null {
     out += text;
   });
   if (!ok) return null;
-  return out.replace(/^(#* ?)[ \t]+/, "$1").replace(/[ \t]+$/, "");
+  // (The sign kept apart: "## Mail" once lost its space here, so a heading never read back.)
+  return (sign + out.replace(/^[ \t]+/, "")).replace(/[ \t]+$/, "");
 }
 
 /** The block written the careful way, if one reads back as the page holds it; else null. */

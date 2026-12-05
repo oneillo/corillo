@@ -1,4 +1,4 @@
-// Empty lines (Orlando, 2026-11-09): "An empty line in markdown doc should show
+// Empty lines (the owner, 2026-11-09): "An empty line in markdown doc should show
 // up as an empty line in word", and "it's weird to see missing line numbers".
 // What the page shows is what the file holds: each blank line of the file is
 // one empty line of the text's height, numbered, and Return and Backspace add

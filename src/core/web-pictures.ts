@@ -171,18 +171,26 @@ export function webPicturesOf(doc: Node): Set<string> {
 /** A picture with nothing in it (1 by 1, see-through), drawn in a diagram in place of a picture that waits. */
 export const BLANK_PICTURE = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
-/** A diagram's code with the addresses that wait put out of reach: a blank picture in their place, for drawing only. */
-export function withoutWaiting(code: string, waits: (address: string) => boolean): { code: string; waiting: string[] } {
+/**
+ * A diagram's code with the addresses that wait put out of reach: a blank
+ * picture in their place, for drawing only. `drawn`: the web addresses left
+ * in, which the app is told of before the diagram is drawn (G21-1's guard).
+ */
+export function withoutWaiting(code: string, waits: (address: string) => boolean): { code: string; waiting: string[]; drawn: string[] } {
   const waiting: string[] = [];
+  const drawn: string[] = [];
   let out = "";
   let at = 0;
   for (const p of diagramPictures(code)) {
-    if (!waits(p.address)) continue;
+    if (!waits(p.address)) {
+      if (!drawn.includes(p.address)) drawn.push(p.address);
+      continue;
+    }
     if (!waiting.includes(p.address)) waiting.push(p.address);
     out += code.slice(at, p.from) + BLANK_PICTURE;
     at = p.to;
   }
-  return { code: at ? out + code.slice(at) : code, waiting };
+  return { code: at ? out + code.slice(at) : code, waiting, drawn };
 }
 
 /**

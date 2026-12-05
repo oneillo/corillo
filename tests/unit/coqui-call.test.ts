@@ -1,4 +1,4 @@
-// The call of a coast coquí (roadmap Batch 6, item 5). Orlando heard Batch 2's
+// The call of a coast coquí (roadmap Batch 6, item 5). The owner heard Batch 2's
 // call and found it "a bit off versus real coqui frogs"; of three calls made
 // from measured values he chose the coast one: "Coast is the closest. No
 // question." These tests state that recipe, measured from the samples Corillo

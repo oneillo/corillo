@@ -3,7 +3,8 @@
 // HTTPS from 127.0.0.1, with a certificate made for the run, which the app is
 // told to accept for 127.0.0.1 only. The server counts every connection, so a
 // picture asked for at all is seen, and keeps the headers each request came
-// with. The one server for every test of web pictures (G21-16).
+// with. The one server for every test of web pictures (G21-16). A path under
+// /moved/ is sent on to the same path without it (a redirect).
 import type { ElectronApplication } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -43,6 +44,12 @@ export async function pictureServer(): Promise<{
     const server: Server = createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
       asked.push(req.url ?? "");
       heard.push({ path: req.url ?? "", headers: { ...req.headers } });
+      // A site that sends the picture on from another address: /moved/x.png is at /x.png.
+      if (req.url?.startsWith("/moved/")) {
+        res.writeHead(302, { Location: req.url.slice("/moved".length), "Cache-Control": "no-store" });
+        res.end();
+        return;
+      }
       // A site that would like to remember the person.
       res.writeHead(200, { "Content-Type": "image/png", "Set-Cookie": "seen=yes; Path=/; Max-Age=86400; Secure; SameSite=None", "Cache-Control": "no-store" });
       res.end(png);

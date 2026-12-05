@@ -22,7 +22,7 @@ export function lineBreaksPlugin(): Plugin {
   return new Plugin({ props: { domParser: asTyped, clipboardParser: asPasted } });
 }
 
-// Backspace at the start of a line in a paragraph's text (Orlando, 2026-11-22:
+// Backspace at the start of a line in a paragraph's text (the owner, 2026-11-22:
 // "I'm trying to delete the new line at the front of Line 4 to bring this up
 // to the paragraph above, and it's not working"), and Delete at the end of the
 // line above. The line break goes and the two lines become one, as in any

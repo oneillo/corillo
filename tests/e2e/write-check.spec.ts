@@ -10,7 +10,7 @@ import { test, expect, type ElectronApplication, type Page } from "@playwright/t
 import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { clickMenu, cursorAtEnd, expectFile, openText, selectText, settle, EDITOR, ONE_SCALE, type Running, launch } from "./helpers";
+import { clickMenu, cursorAtEnd, expectFile, openText, selectText, settle, findMarks, EDITOR, ONE_SCALE, type Running, launch } from "./helpers";
 import { AgentSession } from "./agent-session";
 import { bigDocument } from "../fixtures/big-document";
 import { parseMarkdown } from "../../src/core/markdown";
@@ -561,10 +561,10 @@ test("through a review round on a long document (an option, Show changes, a vers
   await check("with a selection");
   await page.keyboard.press("Meta+f");
   await page.keyboard.type("just");
-  await expect(page.locator(`${EDITOR} .find-match`).first()).toBeAttached();
+  await expect.poll(() => findMarks(page).then((m) => m.all.length)).toBeGreaterThan(0);
   await check("with Find");
   await page.keyboard.press("Escape");
-  await expect(page.locator(`${EDITOR} .find-match`)).toHaveCount(0);
+  await expect.poll(() => findMarks(page).then((m) => m.all.length)).toBe(0);
   await check("after Find");
   // And the check sees words the page doesn't draw. (A style sheet's rule: the editor would undo a change to its own element.)
   const words = ((await page.locator(`${EDITOR} .ProseMirror > p`).nth(41).textContent()) ?? "").match(/[\p{L}\p{N}]+/gu) ?? [];

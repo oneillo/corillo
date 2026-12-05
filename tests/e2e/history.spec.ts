@@ -2,7 +2,7 @@
 // version, restoring it, and changes made outside Corillo.
 import { test, expect, type Page } from "@playwright/test";
 import { writeFileSync } from "node:fs";
-import { openText, expectFile, cursorAtEnd, clickMenu, EDITOR } from "./helpers";
+import { openText, expectFile, cursorAtEnd, clickMenu, findMarks, EDITOR } from "./helpers";
 import { AgentSession } from "./agent-session";
 import { bigDocument } from "../fixtures/big-document";
 
@@ -409,10 +409,10 @@ test("after Show changes on a long document read far down, every word on the pag
   await expect(page.locator(BANNER)).toBeHidden();
   await page.keyboard.press("Meta+f");
   await page.keyboard.type("just");
-  await expect(page.locator(`${EDITOR} .find-match`).first()).toBeAttached();
+  await expect.poll(() => findMarks(page).then((m) => m.all.length)).toBeGreaterThan(0);
   expect(await undrawn(page)).toEqual([]);
   await page.keyboard.press("Escape");
-  await expect(page.locator(`${EDITOR} .find-match`)).toHaveCount(0);
+  await expect.poll(() => findMarks(page).then((m) => m.all.length)).toBe(0);
   expect(await undrawn(page)).toEqual([]);
   await run.app.close();
 });

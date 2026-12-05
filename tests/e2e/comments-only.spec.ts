@@ -1,4 +1,4 @@
-// The Comments panel holds comments only (Orlando, 2026-11-12, roadmap Batch
+// The Comments panel holds comments only (the owner, 2026-11-12, roadmap Batch
 // 9, items 5, 8 and 14). What an agent changed for a request made in its chat,
 // or for no comment at all, is a pass in History, not a card: "We keep the
 // comments section for explicit comments I've made to the agents and their
@@ -78,7 +78,7 @@ async function relaunch(run: Running): Promise<Running> {
   return { ...run, app, page, thrown };
 }
 
-// Orlando: "When an agent updates a doc in response to something I ask it to
+// The owner: "When an agent updates a doc in response to something I ask it to
 // do in the session, we still capture that context as history with changes
 // diff. But we just consider it a pass. This is noise to me."
 test("a request made in the chat, and changes no comment asked for, are no card: the done line says the document changed and shows it, and History keeps each pass", async () => {
@@ -192,7 +192,7 @@ test("cards of these kinds kept from before (an older Corillo) no longer show, n
   }
 });
 
-// Orlando: "Yes. Let's take that tick out."
+// The owner: "Yes. Let's take that tick out."
 test("no Waiting for you first: not in the panel nor the Review menu, the cards keep the panel's one order, and a setting kept from before is dropped", async () => {
   const dataDir = mkdtempSync(join(tmpdir(), "corillo-data-"));
   writeFileSync(join(dataDir, "view.json"), JSON.stringify({ waitingFirst: true, zoom: 1 }, null, 2));
@@ -225,7 +225,7 @@ test("no Waiting for you first: not in the panel nor the Review menu, the cards 
   }
 });
 
-// Orlando: "can we also get a new comment button at the top of the comments
+// The owner: "can we also get a new comment button at the top of the comments
 // pane please", "Commments are core to how the app works...so we want to make
 // that easy to do."
 test("New comment at the top of the panel, comments or none: on the selected words, or on the whole document with none selected", async () => {

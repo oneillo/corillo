@@ -823,8 +823,7 @@ export class AgentService {
    */
   look(call: Call, args: Record<string, unknown>, reopen = false): Looked {
     const filePath = this.pathArg(args);
-    // A Word document: how it opens (the person opens it, and Corillo makes the copy; review of Batch 11, B11R-6).
-    if (!OPENS_AS_MARKDOWN.test(filePath)) throw new AgentError(wordForAgent(filePath) ?? "Corillo works on Markdown files (ending in .md).");
+    // A document the person has open is the agent's whatever its name ends in (the review of Batch 21, G21-4).
     const found = this.host.find(filePath);
     const closed = found || reopen ? undefined : this.closedHere(call.session, filePath);
     if (closed) {
@@ -836,6 +835,8 @@ export class AgentService {
           : `${label} is closed: the person closed it during your pass, so it stays closed until they ask for more. Nothing was done.`,
       );
     }
+    // A Word document: how it opens (the person opens it, and Corillo makes the copy; review of Batch 11, B11R-6).
+    if (!found && !OPENS_AS_MARKDOWN.test(filePath)) throw new AgentError(wordForAgent(filePath) ?? "Corillo works on Markdown and text files (ending in .md, .markdown, .mdown or .txt).");
     const doc = found ?? this.host.open(filePath);
     if (doc.formerPaths?.has(path.resolve(filePath)) && doc.filePath !== path.resolve(filePath)) {
       call.notes.push(`${path.basename(filePath)} was renamed or moved. It's now ${doc.filePath}: use that path from now on.`);

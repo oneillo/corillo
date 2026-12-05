@@ -1,4 +1,4 @@
-// Empty lines in Word (Orlando, 2026-11-09): "An empty line in markdown doc
+// Empty lines in Word (the owner, 2026-11-09): "An empty line in markdown doc
 // should show up as an empty line in word", "multiple blank lines are just
 // ignored when it exports to word. I don't like that", and "I don't love space
 // before or after plain text in Word, except as needed for separating headers

@@ -340,7 +340,7 @@ export function warningNotes(stderr: string): string[] {
 /**
  * The document without the YAML front matter at its very top (the same block
  * the editor shows as "Document details"): it's information for tools, not
- * part of what's shared, so Word and PDF leave it out (Orlando). The blank
+ * part of what's shared, so Word and PDF leave it out (the owner). The blank
  * line under it goes too; any more are empty lines, as the page shows them.
  */
 export function withoutFrontMatter(text: string): string {
@@ -365,7 +365,7 @@ export const BLANK_MARK = "<!--corillo blank-->";
 
 /**
  * The document with each blank line the page shows as a line of space
- * marked for Word (Orlando, 2026-11-09: "An empty line in markdown doc should
+ * marked for Word (the owner, 2026-11-09: "An empty line in markdown doc should
  * show up as an empty line in word"). Pandoc would join them all into the
  * space between paragraphs; Word has none of its own, so each becomes an
  * empty paragraph: the blank line between two blocks, each one more, and
@@ -700,7 +700,7 @@ function tablesApart(text: string): string {
  * A table the page keeps as Markdown, with each | inside code written \|, so
  * Pandoc doesn't cut the code into two cells (Batch 22, E21-5): the person
  * sees the code whole on the page. A row with more cells than the header
- * widens the header with empty cells, so Word keeps every cell (Orlando's
+ * widens the header with empty cells, so Word keeps every cell (the owner's
  * call, E21-5): Pandoc would drop the extra ones.
  */
 function tableForWord(text: string): string {

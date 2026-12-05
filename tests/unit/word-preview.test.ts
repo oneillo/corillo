@@ -1,4 +1,4 @@
-// The page is a preview of the Word document (Orlando, 2026-11-09). Every
+// The page is a preview of the Word document (the owner, 2026-11-09). Every
 // kind of Markdown Corillo shows or keeps is in one sample document
 // (tests/fixtures/word-preview.md). It goes through Corillo's real Word
 // export (the bundled Pandoc, Corillo's style and Lua filter), and for each

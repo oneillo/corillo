@@ -14,7 +14,7 @@ const SRC = join(import.meta.dirname, "..", "..", "src");
 const FAMILIES: Record<string, { folder: string; order: string[] }> = {
   "the Comments panel": {
     folder: "renderer",
-    order: ["comments-panel-places", "comments-panel-cards", "comments-panel-keyboard", "comments-panel-find", "comments-panel"],
+    order: ["comments-panel-places", "comments-panel-changes", "comments-panel-cards", "comments-panel-keyboard", "comments-panel-find", "comments-panel"],
   },
   "the document's tab": { folder: "renderer", order: ["doc-tab-place", "doc-tab-edits", "doc-tab-markdown", "doc-tab"] },
   "main.ts": { folder: "main", order: ["doc-on-disk", "doc-pictures", "main"] },

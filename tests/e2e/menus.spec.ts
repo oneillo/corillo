@@ -481,7 +481,7 @@ test("View: the two views, comments, resolved comments, changes and history, eac
   await run.app.close();
 });
 
-// Orlando, 2026-11-09: no Review mode. The Review menu works at any time, from card to card.
+// The owner, 2026-11-09: no Review mode. The Review menu works at any time, from card to card.
 test("Review: Next, Previous and Resolve work at any time, card to card in the panel's order; the others act on the card in focus", async () => {
   const run = await openText("# Plan\n\nWe should hire two people this quarter.\n\nThe budget is tight.\n", { name: "plan.md" });
   const { app, page } = run;

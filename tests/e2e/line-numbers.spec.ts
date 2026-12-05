@@ -184,7 +184,7 @@ test("View > Line Numbers puts the file's line numbers beside each block, level 
   await run.app.close();
 });
 
-// Orlando, 2026-11-09
+// The owner, 2026-11-09
 test("in a poem, or any paragraph written line by line, every line has its number, level with it", async () => {
   const POEM = [
     "# November",
@@ -399,7 +399,7 @@ test("in the Markdown view the numbers and the comments' marks stay exactly leve
   await run.app.close();
 });
 
-// Orlando, 2026-11-09
+// The owner, 2026-11-09
 test("in the Markdown view the numbers keep a clear gap from the text, and stay inside the page", async () => {
   const run = await openText(MARKDOWN);
   const { page } = run;
@@ -454,7 +454,7 @@ function gaps(page: Page): Promise<{ gaps: number[]; margin: number }> {
   }, EDITOR);
 }
 
-// Roadmap Batch 9, item 12 (Orlando, 2026-11-12: "I think the line numbers are too dark and distracting. Can we make
+// Roadmap Batch 9, item 12 (the owner, 2026-11-12: "I think the line numbers are too dark and distracting. Can we make
 // them a bit more subtle. In part because they're still pretty close to the text IMO."): lighter, still readable, and
 // further from the words where the page's margin has room for it.
 test("the numbers are quieter than before, in light and dark and in both views, yet readable; further from the words on a page with its full margins, at Standard and Wide", async () => {

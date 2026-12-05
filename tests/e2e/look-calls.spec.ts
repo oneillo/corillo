@@ -1,4 +1,4 @@
-// Two of Orlando's calls on the window's look (roadmap Batch 22, item 5; review of Batch 21, E21-15 and E21-16):
+// Two of the owner's calls on the window's look (roadmap Batch 22, item 5; review of Batch 21, E21-15 and E21-16):
 // the messages a missing or waiting picture, a diagram that can't be drawn and a damaged version show are on the
 // one type scale (13 pixels on 18-pixel lines), and the small main button (Post, Reply, Save, Send to Claude)
 // looks pressed while pressed, as the big one does.

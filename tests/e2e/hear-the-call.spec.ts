@@ -1,4 +1,4 @@
-// Hearing the coquí call (roadmap Batch 6, item 5). Orlando asked "How can I
+// Hearing the coquí call (roadmap Batch 6, item 5). The owner asked "How can I
 // hear the coqui sound that plays when its your turn?": the only way was to
 // wait for an agent's hand-back with Corillo behind another app. Now ticking
 // Corillo > Sound When It's Your Turn plays the call once, whether or not

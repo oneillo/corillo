@@ -18,11 +18,11 @@
      32 in the toolbar: --control, --control-small, --control-large),
      with 6-pixel corners. Cards and menus have 8, dialogs 12.
    - The whole editing area is one solid surface: the page doesn't float on a
-     background (Orlando). Only things that float (menus, dialogs, notices)
+     background (the owner). Only things that float (menus, dialogs, notices)
      cast a shadow. */
 
 /* The page's font: Literata, made for long reading on screens, bundled with
-   its licence (SIL Open Font License, approved by Orlando). One file per style
+   its licence (SIL Open Font License, approved by the owner). One file per style
    holds every weight and optical size. */
 @font-face {
   font-family: "Literata";
@@ -531,7 +531,7 @@ body.single-doc .tabs { display: none; }
 .toolbar button.tool:disabled { background: transparent; color: var(--muted); }
 .toolbar button.tool[aria-expanded="true"] { background: var(--pressed); box-shadow: inset 0 0 0 1px var(--accent); }
 /* The paragraph style box draws its own arrow, the toolbar menus' chevron, as
-   far in from its right edge as the words are from its left (Orlando,
+   far in from its right edge as the words are from its left (the owner,
    2026-11-12: "The dropdown arrow here is touching the right line. It needs
    some margin on the right"). The Mac's own arrow sits against the edge
    whatever the padding. The list that opens is still the Mac's. */
@@ -872,7 +872,7 @@ body.resizing-columns, body.resizing-columns * { cursor: col-resize !important; 
 /* View > Page Width > Wide: the text spans the space beside the side panel,
    keeping the page's margins either side, up to about 100 characters a line
    (760 pixels of 17-pixel Literata); past that the page stays centred, so a
-   big screen never runs lines edge to edge (Orlando). */
+   big screen never runs lines edge to edge (the owner). */
 :root[data-page-width="fill"] .page { max-width: 920px; }
 /* Zoom scales the page, not the toolbar, as in Word. */
 .page, .source, .find-marks { zoom: var(--page-zoom, 1); }
@@ -888,7 +888,7 @@ body.resizing-columns, body.resizing-columns * { cursor: col-resize !important; 
   word-wrap: break-word;
 }
 .ProseMirror[contenteditable="false"] { cursor: default; }
-/* Space between blocks (Orlando, 2026-11-09: "An empty line in markdown doc
+/* Space between blocks (the owner, 2026-11-09: "An empty line in markdown doc
    should show up as an empty line in word"): each blank line of the file is
    one empty line of the text's own height, and nothing else is. The blank
    line Markdown needs between two blocks is the line above the second;
@@ -920,7 +920,7 @@ body.resizing-columns, body.resizing-columns * { cursor: col-resize !important; 
 .ProseMirror blockquote > .joined { margin-top: 0; }
 /* The cursor between two blocks, and numbers, take no room. */
 .ProseMirror > .ProseMirror-gapcursor { margin: 0; }
-/* The page previews the Word document (Orlando): headings, lists, quotes and
+/* The page previews the Word document (the owner): headings, lists, quotes and
    tables keep the sizes of Corillo's Word style (src/main/reference-docx.ts),
    relative to the body text: headings 18, 14, 12, 11, 11 (italic) and 10
    points against 11. Headings have a little room above and below them, as in
@@ -1119,13 +1119,11 @@ body.resizing-columns, body.resizing-columns * { cursor: col-resize !important; 
 .ProseMirror :is(h1, h2, h3, h4, h5, h6, a) .comment-range:is(.active, .draft),
 .ProseMirror .comment-range:is(.active, .draft) :is(a, .footnote-ref) { color: var(--focused-comment-ink); }
 
-/* Find: every match, the current one stronger. */
+/* Find: every match, the current one stronger, drawn as the browser's highlights (find.ts): in the formatted view
+   (find-text), and on a version shown read-only (find-match). */
 /* Found words take the text's own ink, so they stay readable on the find colours in a coloured heading or link too. */
-.ProseMirror .find-match { border-radius: 2px; background: var(--find-tint); color: var(--ink); }
-.ProseMirror .find-match.current { background: var(--find-current); }
-/* The same, on a version shown read-only (drawn as the browser's highlights). */
-::highlight(find-match) { background-color: var(--find-tint); color: var(--ink); }
-::highlight(find-current) { background-color: var(--find-current); color: var(--ink); }
+::highlight(find-text), ::highlight(find-match) { background-color: var(--find-tint); color: var(--ink); }
+::highlight(find-text-current), ::highlight(find-current) { background-color: var(--find-current); color: var(--ink); }
 
 /* What changed: added words highlighted, removed words struck through. */
 .ProseMirror ins.diff-added { border-radius: 2px; background: var(--diff-added); box-shadow: 0 1px 0 var(--diff-added-line); text-decoration: none; }
@@ -1159,7 +1157,7 @@ body.resizing-columns, body.resizing-columns * { cursor: col-resize !important; 
    in the page's left margin, beside the first line of each block and each line
    of code. Drawn beside the text, never in it, so the text never moves.
    Lighter than the page's other small words, and 24 pixels from the text where
-   the page has its full margins (Orlando, 2026-11-12: "I think the line numbers
+   the page has its full margins (the owner, 2026-11-12: "I think the line numbers
    are too dark and distracting. Can we make them a bit more subtle. In part
    because they're still pretty close to the text IMO."); still readable at
    their size (4.5 to 1 against the page). */
@@ -1181,7 +1179,7 @@ body.resizing-columns, body.resizing-columns * { cursor: col-resize !important; 
 .ProseMirror .ln::before, .ProseMirror .ln-line::before, .ProseMirror .ln-blank::before { content: attr(data-ln) / ""; }
 /* A row's words start below its cell padding. */
 .ProseMirror .ln-row::before { margin-top: 6px; }
-/* Lines with no words of their own (Orlando, 2026-11-09): a blank line's
+/* Lines with no words of their own (the owner, 2026-11-09): a blank line's
    number fills the line of space before the next block; a code block's fences
    sit in its room above and below the code; a table's row of dashes, just
    above the first row's number, by the rule under the header. None of them
@@ -1283,8 +1281,8 @@ body.line-numbers .split { --source-left: 52px; }
   pointer-events: none;
 }
 .find-marks[hidden] { display: none; }
-.find-marks mark { border-radius: 2px; background: var(--find-tint); color: transparent; }
-.find-marks mark.current { background: var(--find-current); }
+.find-marks mark.find-match { border-radius: 2px; background: var(--find-tint); color: transparent; }
+.find-marks mark.find-match.current { background: var(--find-current); }
 .source.finding { position: relative; z-index: 1; background: transparent; }
 
 /* Comments' words in the Markdown text: a copy of the text behind it,
@@ -1503,7 +1501,7 @@ body.line-numbers .split { --source-left: 52px; }
   border-radius: 8px;
   background: var(--page);
 }
-/* The card in focus stands out at a glance (Orlando, 2026-11-12, roadmap Batch 9,
+/* The card in focus stands out at a glance (the owner, 2026-11-12, roadmap Batch 9,
    item 6: "I don't think we visually do a good enough job of distinguishing which
    comment you have selected"): a blue-grey wash over the whole card and a thick
    blue-grey bar down its left edge, a shape as well as a colour, with its label
@@ -1605,12 +1603,12 @@ body.line-numbers .split { --source-left: 52px; }
 /* The time goes just after the name, so the "⋯" has the line's end to itself. */
 .comment-time { flex: none; color: var(--ink-soft); font: var(--text-11); white-space: nowrap; }
 /* A message's words start at the card's left edge, in line with the person icon:
-   only the name line has the icon beside it (Orlando, 2026-11-12, roadmap Batch 9,
+   only the name line has the icon beside it (the owner, 2026-11-12, roadmap Batch 9,
    item 1: "can we left align all of the comments?"). The same for what's under
    the words: Edited, an agent's options, an edit box, the reply box. */
 .comment-body { margin: var(--space-4) 0 0; color: var(--ink); font: var(--text-13); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* On a card not in focus each message keeps to four lines, ending in an
-   ellipsis, so a long one doesn't make the list hard to scan (Orlando, as
+   ellipsis, so a long one doesn't make the list hard to scan (the owner, as
    quotes keep to two). The card in focus, and one being replied to or edited,
    shows every word; a message being written or edited is a box, never cut. */
 .comment-card:not(.active):not(:has(.comment-reply.writing, .comment-edit)) .comment-body {
@@ -1630,7 +1628,7 @@ body.line-numbers .split { --source-left: 52px; }
 .comment-option-why { margin: var(--space-8) 0 0; color: var(--warning-ink); font: var(--text-12); }
 /* Edit and Delete for each of the person's messages: a quiet "⋯", in the
    card's top right corner for the first comment and at the end of the name
-   line for a reply, opening a short menu (Orlando: words under each message
+   line for a reply, opening a short menu (the owner: words under each message
    were easy to miss and added to the text). Always there on the card in
    focus; on the others while the pointer is over the card or the keyboard is
    on it, its room kept so nothing moves. Out of sight it's drawn in no
@@ -1673,7 +1671,7 @@ textarea.comment-input {
 .comment-button { height: var(--control-small); padding: 0 var(--space-8); }
 /* Resolve on every open comment, Done on a note, Reopen
    on a resolved one: a small square with only a tick, in the card's top right
-   corner (Orlando, 2026-11-12, roadmap Batch 9, item 2). Reopen's tick is
+   corner (the owner, 2026-11-12, roadmap Batch 9, item 2). Reopen's tick is
    filled in, as the comment is done: pressing it opens it again. */
 .comment-close { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: var(--control-small); padding: 0; }
 .comment-close svg { width: 14px; height: 14px; color: var(--accent-ink); }
@@ -2483,7 +2481,7 @@ body.help { flex-direction: row; background: var(--page); }
 .ProseMirror .comment-range.active .change-mark { border-radius: 2px; background: var(--change-mark); box-shadow: inset 0 -2px 0 var(--change-mark-line); }
 /* What it said before, shown: the new words turn the green Show changes gives
    added text, so the switch shows something even where the agent only added
-   words (Orlando, 2026-11-11: "I didn't see any difference in the words. It
+   words (the owner, 2026-11-11: "I didn't see any difference in the words. It
    added new content to the document."). */
 .ProseMirror .change-mark.change-after,
 .ProseMirror .comment-range.change-mark.change-after,

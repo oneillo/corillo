@@ -34,7 +34,7 @@ body { display: block; }
 /* (So the page starts with the text after it, as Word does.) */
 .ProseMirror > pre.raw-block[data-kind="front-matter"] + * { margin-top: 0; }
 
-/* Headings' colour helps reading in the app; on paper, as in Word, they're plain (Orlando). */
+/* Headings' colour helps reading in the app; on paper, as in Word, they're plain (the owner). */
 .ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4, .ProseMirror h5, .ProseMirror h6 { color: var(--ink); }
 
 /* Keep headings with what follows, and pictures, diagrams and table rows whole.

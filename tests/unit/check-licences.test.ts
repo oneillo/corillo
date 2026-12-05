@@ -26,13 +26,13 @@ describe("which licences the check allows", () => {
 
 describe("his approval of Chromium's parts, where it is written", () => {
   const ROOT = join(import.meta.dirname, "..", "..");
-  // Who approved it is a first name, as the files write it; this public file doesn't name him.
-  const APPROVAL = /"Chromium as Electron ships it, with its notices" \([A-Z][a-z]+, 2026-11-17, widening his approval of 2026-11-08 of Chromium's LGPL and MPL parts\)/;
+  // Who approved it is "the owner", as the files write it (2026-11-25: no one's name in the code).
+  const APPROVAL = /"Chromium as Electron ships it, with its notices" \(the owner, 2026-11-17, widening his approval of 2026-11-08 of Chromium's LGPL and MPL parts\)/;
 
   it("says what he approved and when, in dependencies.md's Electron row and beside the check that lets Electron through", () => {
     const row = readFileSync(join(ROOT, "dependencies.md"), "utf8").split("\n").find((l) => l.startsWith("| electron |"));
     expect(row).toMatch(APPROVAL);
-    // The public copy lets his name through on this line only as a licence approval.
+    // It reads as an approval.
     expect(row).toMatch(/approved/i);
     const check = readFileSync(join(ROOT, "scripts", "check-licences.mjs"), "utf8").replace(/\n\s*\/\/ ?/g, " ");
     expect(check).toMatch(APPROVAL);

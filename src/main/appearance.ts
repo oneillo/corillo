@@ -1,4 +1,4 @@
-// View > Appearance: Match the Mac, Light or Dark (Orlando, 2026-11-11: "I want
+// View > Appearance: Match the Mac, Light or Dark (the owner, 2026-11-11: "I want
 // to be able to flip between the two regardless of what the system is set
 // to"). Electron's nativeTheme carries the choice to every window, so the
 // page, the panels, diagrams, the start screen, Help, About and Connect follow

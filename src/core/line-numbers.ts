@@ -16,7 +16,7 @@ import { lineBreakLines, markdownLayout, markdownTokens, type MarkdownToken, typ
  * diagram), from its start to its end; or at the place in a block's text where
  * a line starts (each line of code, a footnote's first line).
  *
- * Lines that have no words on the page (Orlando, 2026-11-09: "it's weird to
+ * Lines that have no words on the page (the owner, 2026-11-09: "it's weird to
  * see missing line numbers"): a blank line between two blocks ("blank", at
  * the place between them, from = to); a code block's closing fence ("end", on
  * the code block); a table's row of dashes ("dash", on the row under the
@@ -132,7 +132,7 @@ function textLines(node: Node, at: number, firstLine: (i: number) => number, out
 /**
  * A paragraph written on several lines of the file shows each as a line of
  * its own (Corillo keeps single line breaks as breaks), so each line after
- * the first gets its own number (Orlando, 2026-11-09): a mark after each line
+ * the first gets its own number (the owner, 2026-11-09): a mark after each line
  * break in its text, and after each break written as two spaces or a
  * backslash. A break written as <br> keeps to its line of the file.
  */

@@ -1,4 +1,4 @@
-// Laying out a Word document (Orlando, 2026-11-09): "we should control the
+// Laying out a Word document (the owner, 2026-11-09): "we should control the
 // size of images to keep them from being too massive and we should calculate
 // the optimal length of table column widths to get to the smallest vertical
 // height possible for the entire table."

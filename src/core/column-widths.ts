@@ -1,4 +1,4 @@
-// Column widths for a table in a Word document (Orlando, 2026-11-09): the
+// Column widths for a table in a Word document (the owner, 2026-11-09): the
 // widths that make the whole table as short as possible on the page. Each row
 // is as tall as its tallest cell, and a cell grows a line each time its words
 // wrap; so the room goes where it saves the most lines, a column of long

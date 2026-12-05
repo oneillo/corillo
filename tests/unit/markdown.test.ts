@@ -176,7 +176,7 @@ describe("adding, removing and undoing", () => {
     expect(out).toBe(text);
   });
 
-  // Changed 2026-11-09 (Orlando: "An empty line in markdown doc should show up
+  // Changed 2026-11-09 (the owner: "An empty line in markdown doc should show up
   // as an empty line in word"): an empty line pressed with Return is a blank
   // line in the file, one per press.
   it("an empty line from pressing Return is one more blank line in the file", () => {
@@ -259,7 +259,7 @@ describe("adding, removing and undoing", () => {
   });
 });
 
-// Orlando, 2026-11-09: "An empty line in markdown doc should show up as an
+// The owner, 2026-11-09: "An empty line in markdown doc should show up as an
 // empty line in word." The blank line between two blocks is the space between
 // them; each one beyond it is an empty line in the editor.
 describe("empty lines", () => {

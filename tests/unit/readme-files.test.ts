@@ -21,7 +21,7 @@ const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string
 const tilde = (p: string) => p.replace(homedir(), "~");
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 
-/** Corillo's repository (Orlando, 2026-11-17, roadmap Batch 17). */
+/** Corillo's repository (the owner, 2026-11-17, roadmap Batch 17). */
 const REPO = "https://github.com/oneillo/corillo";
 /** GitHub's own page on privately reporting a security vulnerability. */
 const GITHUB_PRIVATE_REPORTING =
@@ -255,7 +255,7 @@ describe("the files a stranger reads first", () => {
 
   it("leave no line for the owner to fill in, in any file in the repository", () => {
     // The public copy's check refuses a line that starts with this marker.
-    // Orlando filled in the last two on 2026-11-17 (roadmap Batch 17, item 2):
+    // The owner filled in the last two on 2026-11-17 (roadmap Batch 17, item 2):
     // the repository's address and how to report a security problem.
     const marker = ["FILL-IN", "(owner)"].join("");
     const line = new RegExp(`^[\\s>*#-]*${marker.replace(/[()]/g, "\\$&")}`, "m");
@@ -302,7 +302,7 @@ describe("the files a stranger reads first", () => {
   });
 
   it("say beside the agent tools Connect offers that only Claude Code has been tried in real use, in the README and Help", () => {
-    // The README names the Claude app too, tried by Orlando on publish day (2026-11-22); Help catches up at the next build.
+    // The README names the Claude app too, tried by the owner on publish day (2026-11-22); Help catches up at the next build.
     const tried = /Of these, only Claude Code (and Claude Desktop have|has) been tried in real use so far\./;
     const needs = section(read("README.md"), "What it needs");
     const toolsLine = needs.split("\n").find((l) => /connects with one click/.test(l));

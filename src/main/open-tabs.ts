@@ -1,4 +1,4 @@
-// Your tabs come back as you left them (roadmap Batch 10, item 2). Orlando,
+// Your tabs come back as you left them (roadmap Batch 10, item 2). The owner,
 // 2026-11-13: "If we close it with open tabs, then it restores to that state
 // the next time the app is opened."
 //

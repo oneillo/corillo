@@ -1,5 +1,5 @@
 // Moving round the window by keys (roadmap Batch 12, item 3). Tab stays in
-// the page, where it indents (Orlando's rule); F6 moves the keyboard to the
+// the page, where it indents (the owner's rule); F6 moves the keyboard to the
 // next area of the window and Shift-F6 to the one before: the page, the side
 // panel, the status bar, the tab bar, the toolbar, and a line at the top while
 // one shows, then round to the page, where the cursor was. Also: Escape from a

@@ -10,7 +10,7 @@
 // - a picture whose file isn't in the Word file or isn't a picture;
 // - anything in the Word file's pictures folder that no picture uses;
 // - with Corillo's own style file, space before or after plain text (the
-//   space is the file's empty lines, each an empty paragraph: Orlando,
+//   space is the file's empty lines, each an empty paragraph: the owner,
 //   2026-11-09), or an empty line's mark left in the words;
 // - an empty line under a heading that isn't kept with the next paragraph:
 //   Word keeps a heading with the paragraph after it, so if that's an empty

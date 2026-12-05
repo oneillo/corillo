@@ -59,7 +59,7 @@ export const clip = (s: string, max = 160) => (s.length > max ? `${s.slice(0, ma
 /**
  * Longer than this, a comment's words are cut short for the agent, which is
  * told so and where they end. Cut at 160, a comment on three list items read
- * as one on the first, and the agent answered only that (Orlando, 2026-11-11).
+ * as one on the first, and the agent answered only that (the owner, 2026-11-11).
  */
 export const QUOTE = 600;
 

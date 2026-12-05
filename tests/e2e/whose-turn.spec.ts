@@ -1,4 +1,4 @@
-// Whose turn it is, without extra clicks (Orlando, 2026-11-09: the done line's
+// Whose turn it is, without extra clicks (the owner, 2026-11-09: the done line's
 // cross was "a wasted click to do after every revision"; he agreed to the
 // lead's version of his idea):
 // - the line when an agent is done is short, has nothing to close, and clears

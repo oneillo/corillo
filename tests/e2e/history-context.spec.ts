@@ -1,4 +1,4 @@
-// History shows the whole conversation behind each change. Orlando
+// History shows the whole conversation behind each change. The owner
 // (2026-11-09), looking at History: "If I'm looking at closed comments or
 // changes historically, is there any way to see the full context of the
 // request the agent was responding to? Right now I see it cuts off."

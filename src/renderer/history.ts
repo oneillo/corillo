@@ -1599,7 +1599,12 @@ function removedSerializer(store: PictureStore): DOMSerializer {
   const image = (node: Node) => {
     if (store.waits(node.attrs.src)) return waitingMarker(node.attrs.src);
     const [tag, attrs] = schema.nodes.image.spec.toDOM!(node) as [string, Record<string, unknown>];
-    return [tag, { ...attrs, src: store.resolve(node.attrs.src) }] as DOMOutputSpec;
+    const src = store.resolve(node.attrs.src);
+    const ready = store.ready([src]); // a web picture: the app is told before the window asks for it (G21-1's guard)
+    if (!ready) return [tag, { ...attrs, src }] as DOMOutputSpec;
+    const dom = DOMSerializer.renderSpec(document, [tag, { ...attrs, src: null }]).dom as HTMLElement;
+    void ready.then(() => dom.setAttribute("src", src));
+    return dom;
   };
   return new DOMSerializer({ ...base.nodes, image }, base.marks);
 }

@@ -2,7 +2,7 @@
 // agent's changes, comment by comment"): the status line when it's done,
 // each comment's change highlighted when its card is in focus, what it said
 // before, requests made in the chat, other changes, and an empty line where a
-// comment's deleted text was. There's no Review mode (Orlando, 2026-11-09):
+// comment's deleted text was. There's no Review mode (the owner, 2026-11-09):
 // the cards are the review.
 import { test, expect, type ElectronApplication, type Page } from "@playwright/test";
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -88,7 +88,7 @@ async function relaunch(run: Running): Promise<Running> {
 
 const PLAN = "# Plan\n\nWe should hire two people this quarter.\n\nThe budget is tight.\n";
 
-// Orlando, 2026-11-09: "When the agent is done, I'd rather a status update at
+// The owner, 2026-11-09: "When the agent is done, I'd rather a status update at
 // the top saying the agent is done and document is back to you. To me the
 // review is then to go through each comment one by one."
 test("when an agent finishes, a status line says it's done and the document is back with you; going through the cards is the review", async () => {
@@ -119,7 +119,7 @@ test("when an agent finishes, a status line says it's done and the document is b
     });
     expect(await pageTop(run.page)).toBe(top);
     await expectNoReviewMode(run);
-    // Nothing to close: it clears itself once you start working (Orlando, 2026-11-09).
+    // Nothing to close: it clears itself once you start working (the owner, 2026-11-09).
     await expect(run.page.locator(LINE).getByRole("button")).toHaveCount(0);
     await expect(card(run.page, "Make it three.")).toHaveAttribute("aria-label", turnSaid("Waiting for you"));
 
@@ -497,7 +497,7 @@ test("when the person deletes a comment's words, an empty line keeps their place
   await run.app.close();
 });
 
-// Orlando, 2026-11-11, on a comment on the whole document that Claude answered
+// The owner, 2026-11-11, on a comment on the whole document that Claude answered
 // in five places, mostly by adding text: "WHen I click on it, I don't see
 // anything happening." and "I didn't see any difference in the words. It added
 // new content to the document." Words only added had no old words to show, and

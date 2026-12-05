@@ -123,7 +123,7 @@ describe("Line numbers", () => {
     expect(numbersFor("\n\n\nText.\n")).toEqual(["1 paragraph: ", "2 paragraph: ", "3 paragraph: ", "4 paragraph: Text."]);
   });
 
-  // Orlando, 2026-11-09: "when I'm working in Markdown, it's weird to see
+  // The owner, 2026-11-09: "when I'm working in Markdown, it's weird to see
   // missing line numbers, even if I know that means there's a blank line
   // between them. It makes it seem like the line number is broken."
   it("number every line of the file, blank lines too, with no gaps", () => {
@@ -142,7 +142,7 @@ describe("Line numbers", () => {
     ]);
   });
 
-  // Orlando, 2026-11-09
+  // The owner, 2026-11-09
   it("give each line of a paragraph written over several lines its own number, as Corillo shows each on a line of its own", () => {
     expect(numbersFor("First line\nsecond line\nthird line.\n\nNext.\n")).toEqual([
       "1 paragraph: First line",

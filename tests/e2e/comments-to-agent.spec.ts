@@ -1,4 +1,4 @@
-// Comments go to the agent you told (roadmap Batch 3, item 3; Orlando's
+// Comments go to the agent you told (roadmap Batch 3, item 3; the owner's
 // decision D3): a comment with no @ goes to the first agent that picks
 // comments up after the person wrote it, not to whichever session looked at
 // the document first. A new chat shows as plain "Claude" when no other Claude

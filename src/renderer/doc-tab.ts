@@ -27,7 +27,7 @@ import { forgetParsed, parseCached } from "./parse-cache";
 import { wordCount } from "../core/words";
 import { inCalls, isWebAddress } from "../core/web-pictures";
 import { forTextArea } from "../core/text-area";
-import type { CloseChoice, CorilloApi, DocInfo, MissingKind, NewPlace, RenameResult, SaveResult } from "../preload/preload";
+import type { CorilloApi, DocInfo, MissingKind, NewPlace, RenameResult } from "../preload/preload";
 import * as cmd from "./commands";
 import { tableKeys, tableBehaviour, gapBelowEnd } from "./tables";
 import { tableTextPlugin } from "./table-highlight";
@@ -38,7 +38,7 @@ import { changeMarks, withChanges } from "./change-marks";
 import { footnotePlugin } from "./footnotes";
 import { EmbeddedPictures, lookForEmbedsAgain, obsidianPlugin } from "./obsidian";
 import { deleteLineBreakBackward, deleteLineBreakForward, leftOverLineBreak, lineBreaksPlugin } from "./line-breaks";
-import { ImageView, lookAtPicturesAgain, picturePlugin, picturesWaitingChanged, movedAddress, waitingPictureKeys, type PictureStore } from "./images";
+import { ImageView, lookAtPicturesAgain, picturePlugin, picturesWaitingChanged, movedAddress, tellBeforeDrawing, waitingPictureKeys, type PictureStore } from "./images";
 import { DiagramView, isDiagram, diagramCursorPlugin, diagramsWaitingChanged } from "./diagrams";
 import { everydayPlugins } from "./everyday";
 import type { Mode } from "./toolbar";
@@ -56,52 +56,12 @@ import { forgetWords } from "../core/change-links";
 import { fromTheText, markAsFromTheText, readAs, replaceBlocks, replaceChanged, throughTexts } from "./doc-tab-edits";
 import { MarkdownView } from "./doc-tab-markdown";
 import { elWith } from "./el-with";
+import { Saving, type SaveState } from "./saving";
 import { draftMoves, draftPlace, emptyLineIn, mapOffset, selectionPlace, whatsInSight, returnTo, revealIn, touches } from "./doc-tab-place";
 
-const SAVE_DELAY_MS = 400;
-const SAVE_AT_LEAST_EVERY_MS = 1600;
-const RETRY_MS = 5000;
-/** The status bar's reason when the safety net held a save back (roadmap Batch 14, item 1). */
-const HELD_BACK = "the file would have lost words";
-const HELD_BACK_NOTICE = "Corillo didn't save your latest changes: the file would have lost some of your words";
 const n = schema.nodes;
 
-export type SaveState = "saved" | "pending" | "conflict" | "missing" | "trashed" | "recovered" | "error";
-
-/** Why saving waits for the person to choose, and what the notice offers. */
-type Hold = "conflict" | "missing" | "trashed" | "recovered";
-const HOLDS: Record<Hold, { message: string; first: string; second: string }> = {
-  conflict: {
-    message: "This document was changed outside Corillo while you had edits that weren't saved yet.",
-    first: "Keep my version",
-    second: "Use the other version",
-  },
-  recovered: {
-    message: "Corillo brought back changes to this document that weren't saved when it last closed.",
-    first: "Keep my changes",
-    second: "Use the saved version",
-  },
-  missing: {
-    message: "This document was moved or deleted outside Corillo. Your text is still here.",
-    first: "Save it where it was",
-    second: "Save somewhere else…",
-  },
-  trashed: {
-    message: "This document was moved to the Trash. Your latest changes are only here.",
-    first: "Save somewhere else…",
-    second: "Close",
-  },
-};
-
-/** Why the file can't be found, in the notice and the status bar. */
-const MISSING: Record<MissingKind, { message: string; problem: string }> = {
-  deleted: { message: "This document was deleted outside Corillo. Your text is still here.", problem: "the file was deleted" },
-  away: {
-    message: "The drive or cloud folder this document is on isn't available. Your text is still here.",
-    problem: "its drive or cloud folder isn't available",
-  },
-  unknown: { message: HOLDS.missing.message, problem: "the file was moved or deleted" },
-};
+export type { SaveState } from "./saving";
 
 /** What a tab needs from the window around it. */
 export interface TabHost {
@@ -173,7 +133,6 @@ export class DocTab {
   onPersonEdit: (() => void) | null = null;
   view!: EditorView;
   mode: Mode = "formatted";
-  status: SaveState = "saved";
   words = 0;
   readonly store: PictureStore;
   /** Web pictures an agent added, waiting for the person to show them (roadmap Batch 18, item 1): the app's list. */
@@ -196,31 +155,12 @@ export class DocTab {
     stamps: (urls) => this.host.api.pictureStamps(urls),
   });
   private source!: Source;
-  private savedText = "";
-  private saveTimer: ReturnType<typeof setTimeout> | null = null;
   /** A comment box the person went back to from closing, or was writing in when the tab was put away: it gets the focus next. */
   private showUnpostedNext: HTMLTextAreaElement | null = null;
   /** The card the keyboard rested on when another tab came to the front: it goes back there. */
   private restOnNext: string | null = null;
-  /** When the edits waiting for the save timer began. */
-  private pendingSince = 0;
-  private saving: Promise<boolean> | null = null;
-  /** Saving waits for the person: see HOLDS. */
-  private hold: Hold | null = null;
-  /** The other version, for a conflict or brought-back changes. */
-  private conflictText: string | null = null;
-  /** Why the last save failed, in plain words, while Corillo keeps trying. */
-  private problemNow: string | null = null;
-  private get problem(): string | null {
-    return this.problemNow;
-  }
-  /** The one place it changes: the held-back notice goes once a save is held back no longer, whatever comes next (B14-05). */
-  private set problem(problem: string | null) {
-    if (this.problemNow === HELD_BACK && problem !== HELD_BACK) noticeOn(this.el).hideIf(HELD_BACK_NOTICE);
-    this.problemNow = problem;
-  }
-  private retryTimer: ReturnType<typeof setTimeout> | null = null;
-
+  /** Saving: whether the person's words reach the file, and what waits for them when they can't (saving.ts). */
+  private readonly saving: Saving;
   private readonly banner: HTMLElement;
   private readonly bannerText: HTMLElement;
   private readonly firstChoice: HTMLButtonElement;
@@ -275,6 +215,8 @@ export class DocTab {
         for (const src of added) this.waitingPictures.add(src);
         for (const call of inCalls(added)) void api.waitWebPictures(this.id, call);
       },
+      // Before the window asks the web for a picture, the app is told (images.ts; G21-1's guard).
+      ready: tellBeforeDrawing((srcs) => api.drawWebPictures(this.id, srcs)),
     };
 
     this.el = elWith("section", "doc", { "data-doc-id": this.id });
@@ -283,10 +225,38 @@ export class DocTab {
     this.banner.hidden = true;
     this.bannerText = elWith("span", "");
     this.firstChoice = elWith("button", "keep-mine", { type: "button" });
-    this.firstChoice.addEventListener("click", () => void this.choose(true));
+    this.firstChoice.addEventListener("click", () => void this.saving.choose(true));
     this.secondChoice = elWith("button", "use-theirs", { type: "button" });
-    this.secondChoice.addEventListener("click", () => void this.choose(false));
+    this.secondChoice.addEventListener("click", () => void this.saving.choose(false));
     this.banner.append(this.bannerText, this.firstChoice, this.secondChoice);
+    this.saving = new Saving({
+      id: this.id,
+      api,
+      text: () => this.currentText(),
+      netted: (text) => this.netted(text),
+      load: (text) => this.load(text),
+      loadKeepingPlace: (text) => this.loadKeepingPlace(text),
+      show: (text) => this.show(text),
+      atNewPlace: (result) => {
+        this.atNewPlace(result);
+        this.host.renamed?.(this);
+      },
+      close: () => this.host.close?.(this),
+      focus: () => this.focus(),
+      changed: () => this.host.changed(this),
+      saveSet: () => forTests.savesSet++,
+      showHold: (message, first, second) => {
+        this.bannerText.textContent = message;
+        this.firstChoice.textContent = first;
+        this.secondChoice.textContent = second;
+        this.banner.hidden = false;
+      },
+      hideHold: () => (this.banner.hidden = true),
+      notice: {
+        show: (text, detail) => noticeOn(this.el).show(text, detail),
+        hideIf: (start) => noticeOn(this.el).hideIf(start),
+      },
+    });
 
     // The page, in its scrolling area. The comments are a column of their own, beside it.
     this.formattedEl = elWith("main", "canvas with-side");
@@ -318,9 +288,6 @@ export class DocTab {
       get source() {
         return tab.source;
       },
-      set source(source) {
-        tab.source = source;
-      },
       get mode() {
         return tab.mode;
       },
@@ -333,7 +300,7 @@ export class DocTab {
       store: this.store,
       personEdited: () => this.personEdited(),
       scheduleSave: () => this.scheduleSave(),
-      dispatch: (tr) => this.dispatch(tr),
+      setDoc: (tr, source) => this.setDoc(tr, source),
       nodeViews: () => this.nodeViews(),
       obsidian: (forPreview) => this.obsidian(forPreview),
       openLink: (href) => this.openLink(href),
@@ -544,7 +511,7 @@ export class DocTab {
       focus = { active: commentRanges(this.view.state).active, selected: changeMarks(this.view.state).selected };
     }
     const parsed = parseCached(text);
-    this.source = parsed.source;
+    this.source = parsed.source; // before the state is made: its plugins read it as they start (see setDoc)
     const state = EditorState.create({ doc: parsed.doc, selection: firstText(parsed.doc), plugins: this.plugins() });
     if (this.view) this.view.updateState(state);
     else {
@@ -576,14 +543,7 @@ export class DocTab {
         this.md.setSourceArea(text);
         this.md.sourceEl.setSelectionRange(selectionStart, selectionEnd);
       }
-      // The editor's document is this text now, with a history of its own.
-      this.md.modelText = text;
-      this.md.typingGroup = null;
-      // What was kept about the document before it isn't needed now: don't hold on to it.
-      this.md.unread = null;
-      this.md.replacing = null;
-      this.md.updatePreview();
-      this.md.placeMarks();
+      this.md.nowHolds(text);
     }
     this.countWords();
     this.showIfBlank();
@@ -613,12 +573,10 @@ export class DocTab {
 
   /** Show text that is what's on disk. */
   private load(text: string, keepPlaces = true): void {
-    this.savedText = text;
-    this.release();
-    this.problem = null;
+    this.saving.onDisk(text);
     if (this.mode === "formatted") this.md.unkeepMarkdown(); // changed here: the Markdown view is made afresh when next shown
     this.show(text, keepPlaces);
-    this.setStatus("saved");
+    this.saving.setStatus("saved");
   }
 
   private dispatch(tr: Transaction): void {
@@ -645,6 +603,33 @@ export class DocTab {
       if (!fromText) this.scheduleSave(false); // the window hears of it just below, once per keystroke
     }
     this.host.changed(this);
+  }
+
+  /**
+   * The one place, but for show, where the editor's document changes with
+   * `source`, how the file writes each block of it: the two always go
+   * together, and the plugins read `source` as the change goes in. `next` is
+   * the new state, or a transaction that goes through dispatch; one that
+   * leaves the document as it is (its blocks written another way) isn't
+   * dispatched. False, with neither changed, when dispatch refused it (an
+   * agent holds the document). show makes a new state, whose plugins read
+   * `source` as they start, so it sets `source` first, on its own.
+   */
+  private setDoc(next: EditorState | Transaction, source: Source): boolean {
+    if (next instanceof EditorState) {
+      this.source = source;
+      this.view.updateState(next);
+      return true;
+    }
+    const was = this.source;
+    this.source = source;
+    if (!next.docChanged) return true;
+    const before = this.view.state.doc;
+    this.dispatch(next);
+    // Refused only when the document didn't change at all: a cleanup plugin's own step after it still means it went in (B27-2).
+    if (this.view.state.doc !== before) return true;
+    this.source = was;
+    return false;
   }
 
   /** The person changed the text: tell whoever is listening, once. */
@@ -679,7 +664,7 @@ export class DocTab {
       const edit = textEdit(area.value, shown);
       if (!edit) return true;
       this.settle(); // what was typed before is in the document first
-      this.md.replacing = { doc: this.view.state.doc, text: next, build: (tr) => throughTexts(tr, steps) };
+      this.md.replaceNext(next, (tr) => throughTexts(tr, steps));
       // With Show changes on, the text is out of sight, where it can't take the
       // keyboard: it's let back for the moment the change takes, with nothing
       // drawn meanwhile, and the keyboard goes back where it was (B3-R02).
@@ -708,97 +693,23 @@ export class DocTab {
     const tr = stepped ?? replaceChanged(state, parsed.doc).tr;
     if (!tr.docChanged) return true;
     if (serializeMarkdown(tr.doc, parsed.source) !== next) return false;
-    this.source = parsed.source;
-    this.view.dispatch(closeHistory(tr));
+    this.setDoc(closeHistory(tr), parsed.source);
     this.view.dispatch(closeHistory(this.view.state.tr)); // typing straight after is a step of its own
     return true;
   }
 
   /** Save soon. `tell`: tell the window the status changed (unless the caller is about to). */
   private scheduleSave(tell = true): void {
-    forTests.savesSet++;
-    const status = this.hold ?? (this.problem ? "error" : "pending");
-    if (tell) this.setStatus(status);
-    else this.status = status;
-    if (this.saveTimer) {
-      // Typing postpones the save, but never for long, so a crash can't take much.
-      if (Date.now() - this.pendingSince >= SAVE_AT_LEAST_EVERY_MS) return;
-      clearTimeout(this.saveTimer);
-    } else this.pendingSince = Date.now();
-    this.saveTimer = setTimeout(() => void this.saveNow(), SAVE_DELAY_MS);
+    this.saving.schedule(tell);
   }
 
   async saveNow(): Promise<void> {
-    if (this.saveTimer) clearTimeout(this.saveTimer);
-    this.saveTimer = null;
-    if (this.retryTimer) clearTimeout(this.retryTimer);
-    this.retryTimer = null;
-    while (this.saving) await this.saving;
-    const text = this.currentText();
-    if (this.hold) {
-      // Waiting for the person to choose; meanwhile the edits are kept safe (as the safety net would write them).
-      if (text !== this.savedText) {
-        const net = this.netted(text);
-        this.keepRecovery(net.ok ? net.text : net.keep);
-      }
-      return;
-    }
-    if (text === this.savedText) {
-      this.problem = null;
-      this.setStatus("saved");
-      return;
-    }
-    await this.write(text, false);
+    await this.saving.saveNow();
   }
 
-  /**
-   * Write the text to the file (forced: even if it changed or went away).
-   * If that can't be done, the text stays here, the status bar says why,
-   * the edits are kept in Corillo's data folder, and Corillo tries again.
-   */
-  private async write(text: string, force: boolean): Promise<boolean> {
-    const api = this.host.api;
-    const net = this.netted(text);
-    if (!net.ok) return this.heldBack(net);
-    const saving = (async () => {
-      let result: SaveResult;
-      try {
-        result = await (force ? api.forceSave(this.id, net.text) : api.save(this.id, net.text));
-      } catch {
-        result = { ok: false, problem: "something went wrong saving" };
-      }
-      if (result.ok) {
-        // (Repaired, the file holds the same words written another way: the page's own text still counts as saved.)
-        this.savedText = text;
-        this.problem = null; // (saved now: the held-back notice goes)
-        if (force) this.release();
-        this.setStatus(this.currentText() === text ? "saved" : "pending");
-        // Changed again in the moment after (a cloud folder, another app): taken in as any outside change, never written over.
-        if (result.changedAfter !== undefined) this.changedOnDisk(result.changedAfter);
-        return true;
-      }
-      if ("diskText" in result) this.holdFor("conflict", result.diskText);
-      else if ("missing" in result) {
-        if (this.hold !== "trashed" && this.hold !== "missing") this.holdFor("missing");
-      }
-      else {
-        this.problem = result.problem;
-        this.setStatus(this.hold ?? "error");
-        if (!this.hold) this.retryTimer = setTimeout(() => void this.saveNow(), RETRY_MS);
-      }
-      this.keepRecovery(net.text);
-      return false;
-    })();
-    this.saving = saving;
-    try {
-      return await saving;
-    } finally {
-      if (this.saving === saving) this.saving = null;
-    }
-  }
-
-  private keepRecovery(text: string): void {
-    this.host.api.keepRecovery(this.id, text).catch(() => undefined);
+  /** How saving stands, for the status bar and the window. */
+  get status(): SaveState {
+    return this.saving.status;
   }
 
   /**
@@ -814,48 +725,14 @@ export class DocTab {
     return checkSave(this.view.state.doc, this.source, forTests.netFault);
   }
 
-  /**
-   * A save the net held back: the file stays as it was, the words stay here
-   * and in the edits kept for recovery (as after a crash), and one notice
-   * says so. Never a dialog: typing goes on, and each change tries again.
-   */
-  private heldBack(net: Extract<SaveCheck, { ok: false }>, more = ""): false {
-    this.problem = HELD_BACK;
-    this.setStatus(this.hold ?? "error");
-    this.keepRecovery(net.keep);
-    const words = [...new Set(net.lost)];
-    const named = words.length ? ` (${words.slice(0, 5).map((w) => `"${w}"`).join(", ")}${words.length > 5 ? " and more" : ""})` : "";
-    noticeOn(this.el).show(
-      `${HELD_BACK_NOTICE}${named}.`,
-      `${more ? more + " " : ""}They're safe here, and come back if Corillo closes. To keep a copy as well, select everything on the page, copy it and paste it into another document.`,
-    );
-    return false;
-  }
-
   /** The file changed outside Corillo (another app, or an agent writing it). */
   changedOnDisk(diskText: string): void {
-    const api = this.host.api;
-    const mine = this.currentText();
-    if (mine === diskText) {
-      this.savedText = diskText;
-      this.release();
-      this.problem = null;
-      void api.acceptDisk(this.id, diskText);
-      void api.discardRecovery(this.id);
-      this.setStatus("saved");
-    } else if (mine === this.savedText && !this.saveTimer) {
-      this.loadKeepingPlace(diskText); // nothing unsaved here: show the new version
-      void api.acceptDisk(this.id, diskText);
-      void api.discardRecovery(this.id);
-    } else {
-      this.showConflict(diskText);
-    }
+    this.saving.changedOnDisk(diskText);
   }
 
   /** The file was deleted outside Corillo, or can't be found. */
   missing(kind: MissingKind = "unknown"): void {
-    this.problem = MISSING[kind].problem;
-    this.holdFor("missing", null, MISSING[kind].message);
+    this.saving.missing(kind);
   }
 
   /** The file was renamed or moved outside Corillo: the tab follows it (its pictures' addresses are left as the file has them). */
@@ -875,8 +752,7 @@ export class DocTab {
     if (otherFolder) this.lookForEmbedsAgain();
     this.host.renamed?.(this);
     this.host.changed(this);
-    // A save that waited for the file goes to its new place now.
-    if (!this.hold && (this.status === "error" || this.currentText() !== this.savedText)) void this.saveNow();
+    this.saving.moved(); // a save that waited for the file goes to its new place now
   }
 
   /** Whether the document has a picture whose address starts from its own folder. */
@@ -892,81 +768,22 @@ export class DocTab {
 
   /** Nothing would be lost by closing the tab now: everything is saved, and no comment is half written. */
   canLetGo(): boolean {
-    return !this.hold && !this.saveTimer && !this.saving && this.currentText() === this.savedText && !this.comments.unposted();
+    return this.saving.allSaved() && !this.comments.unposted();
   }
 
   /** The file was moved to the Trash while there were changes not saved: the tab stays, and says so. */
   trashed(): void {
-    this.problem = "the file is in the Trash";
-    this.holdFor("trashed");
+    this.saving.trashed();
   }
 
   /** The file is back where it was (the move was undone, or put back from the Trash). */
   found(): void {
-    if (this.hold !== "missing" && this.hold !== "trashed") return;
-    this.release();
-    this.problem = null;
-    if (this.currentText() !== this.savedText) this.scheduleSave();
-    else this.setStatus("saved");
+    this.saving.found();
   }
 
   /** Edits that weren't saved when Corillo last closed: shown, for the person to keep or not. */
   recovered(text: string): void {
-    const onDisk = this.savedText;
-    if (text === onDisk) {
-      void this.host.api.discardRecovery(this.id);
-      return;
-    }
-    this.show(text);
-    this.holdFor("recovered", onDisk);
-  }
-
-  private showConflict(diskText: string): void {
-    this.holdFor("conflict", diskText);
-  }
-
-  private holdFor(kind: Hold, otherText: string | null = null, message = HOLDS[kind].message): void {
-    this.hold = kind;
-    if (otherText !== null) this.conflictText = otherText;
-    const copy = HOLDS[kind];
-    this.bannerText.textContent = message;
-    this.firstChoice.textContent = copy.first;
-    this.secondChoice.textContent = copy.second;
-    this.banner.hidden = false;
-    this.setStatus(kind);
-  }
-
-  private release(): void {
-    this.hold = null;
-    this.conflictText = null;
-    if (this.banner) this.banner.hidden = true;
-  }
-
-  /** The notice's first or second button. */
-  private async choose(first: boolean): Promise<void> {
-    if (this.hold === "missing") await (first ? this.saveWhereItWas() : this.saveElsewhere());
-    else if (this.hold === "trashed") {
-      if (!first) return this.host.close?.(this);
-      await this.saveElsewhere();
-    } else await this.resolveConflict(first);
-    this.focus(); // back to writing
-  }
-
-  private async resolveConflict(keepMine: boolean): Promise<void> {
-    const diskText = this.conflictText;
-    if (diskText === null) return;
-    this.release();
-    // What's on disk is now the version Corillo knows; mine is saved over it
-    // the usual way, so a change made in the meantime still isn't lost.
-    // (The kept copy of my edits stays until they're saved.)
-    await this.host.api.acceptDisk(this.id, diskText);
-    if (keepMine) {
-      this.savedText = diskText;
-      await this.saveNow();
-    } else {
-      this.load(diskText);
-      await this.host.api.discardRecovery(this.id);
-    }
+    this.saving.recovered(text);
   }
 
   /** Make this the document's text, saved the usual way (restoring a version from the history). */
@@ -1082,7 +899,7 @@ export class DocTab {
     if (forTests.readAgain === true) return false;
     const formatted = this.mode === "formatted";
     // Typing in the Markdown text the document couldn't take in yet (an agent holds it): read again.
-    if (!formatted && this.md.fromSourceArea() !== this.md.modelText) return false;
+    if (!formatted && !this.md.caughtUp()) return false;
     const state = this.view.state;
     const tr = state.tr;
     const edit = editTo(tr, parseCached(text), text);
@@ -1109,13 +926,10 @@ export class DocTab {
     const lines = !formatted && area.scrollTop > 0 ? { value: area.value, scroll: area.scrollTop, height: area.scrollHeight } : null;
     const draft = keepPlaces ? null : draftPlace(state);
     if (keepPlaces) this.comments.saveAnchorsNow();
-    this.savedText = text;
-    this.release();
-    this.problem = null;
+    this.saving.onDisk(text);
     if (!formatted) this.md.together.holdText(); // the text keeps its place, and the preview follows it
 
-    this.source = edit.source;
-    this.view.updateState(next);
+    this.setDoc(next, edit.source);
     if (formatted) this.md.unkeepMarkdown(); // changed here, as typing does
     this.comments.reanchor(focus);
     this.comments.carryChoicesThrough(tr, edit.changed);
@@ -1124,17 +938,11 @@ export class DocTab {
     if (!formatted) {
       changes = textChanges(area.value, forTextArea(text));
       this.md.editSourceArea(text, changes);
-      // The editor's document is this text now.
-      this.md.modelText = text;
-      this.md.typingGroup = null;
-      this.md.unread = null;
-      this.md.replacing = null;
-      this.md.updatePreview();
-      this.md.placeMarks();
+      this.md.nowHolds(text);
     }
     this.countWords();
     this.showIfBlank();
-    this.setStatus("saved");
+    this.saving.setStatus("saved");
     lookAtPicturesAgain(); // as a page read again does: a picture the change came with may be new on disk
 
     try {
@@ -1181,32 +989,6 @@ export class DocTab {
     this.view.dispatch(withRanges(state.tr.setSelection(selection), { type: "active", id: commentRanges(state).active }));
   }
 
-  private async saveWhereItWas(): Promise<boolean> {
-    return this.write(this.currentText(), true);
-  }
-
-  /** Save to a place the person chooses; the document lives there from then on. */
-  private async saveElsewhere(): Promise<boolean> {
-    const text = this.currentText();
-    const net = this.netted(text);
-    if (!net.ok) return this.heldBack(net);
-    const result = await this.host.api.saveAs(this.id, net.text);
-    if (!result) return false;
-    if ("problem" in result) {
-      this.problem = result.problem;
-      this.setStatus(this.hold ?? "error");
-      return false;
-    }
-    this.release();
-    this.problem = null;
-    this.savedText = text;
-    this.atNewPlace(result); // picture addresses follow the new place
-    this.host.renamed?.(this);
-    this.setStatus(this.currentText() === this.savedText ? "saved" : "pending");
-    if (result.changedAfter !== undefined) this.changedOnDisk(result.changedAfter);
-    return true;
-  }
-
   /** Save before closing. False if the person cancelled. */
   async prepareToClose(): Promise<boolean> {
     this.settle();
@@ -1218,36 +1000,11 @@ export class DocTab {
       this.showUnpostedNext = unposted;
       return false;
     }
-    for (let asked = 0; asked < 10; asked++) {
-      try {
-        await this.saveNow();
-      } catch {
-        // reported by the status below
-      }
-      if (!this.hold && !this.problem) {
-        if (this.currentText() === this.savedText) return true;
-        continue; // typed while saving: save again
-      }
-      let choice: CloseChoice;
-      if (this.hold === "conflict") choice = await api.askConflict(this.id);
-      // Held back by the safety net, no way of saving would work: its own question (B14-03).
-      else if (this.problem === HELD_BACK && !this.netted(this.currentText()).ok) choice = await api.askBeforeClose(this.id, "held-back", HELD_BACK);
-      else choice = await api.askBeforeClose(this.id, this.hold ?? "problem", this.problem ?? "");
-      if (choice === "cancel") return false;
-      if (choice === "discard") {
-        await api.discardRecovery(this.id);
-        return true;
-      }
-      if (choice === "mine" || choice === "theirs") await this.resolveConflict(choice === "mine");
-      else if (choice === "here") await this.saveWhereItWas();
-      else if (choice === "save-as" && !(await this.saveElsewhere())) return false;
-    }
-    return false;
+    return this.saving.beforeClose();
   }
 
   destroy(): void {
-    if (this.saveTimer) clearTimeout(this.saveTimer);
-    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.saving.destroy();
     this.comments.destroy();
     this.stopLineUp();
     this.md.destroy();
@@ -1282,7 +1039,7 @@ export class DocTab {
       const written: Span[] = [];
       const net = checkSave(doc, this.source, forTests.netFault, written);
       if (!net.ok) {
-        this.heldBack(net, "The Markdown view opens once they can be saved.");
+        this.saving.heldBack(net, "The Markdown view opens once they can be saved.");
         return;
       }
       // The cursor goes to the same words in the Markdown text (in a table, the same cell).
@@ -1290,16 +1047,8 @@ export class DocTab {
       this.comments.saveAnchorsNow();
       this.mode = "markdown";
       this.el.classList.add("markdown-view");
-      this.md.setSourceArea(text);
-      this.md.modelText = text;
-      this.md.unread = doc;
-      this.md.placed = { doc, text: this.md.sourceEl.value, spans };
-      this.md.typingGroup = null;
       this.formattedEl.hidden = true;
-      this.md.markdownEl.hidden = false;
-      this.md.updatePreview();
-      this.md.placeMarks();
-      this.md.sourceEl.scrollTop = 0;
+      this.md.enter(text, doc, spans);
       if (!box) this.md.sourceEl.focus({ preventScroll: true });
       let from = 0;
       let to = 0;
@@ -1315,19 +1064,14 @@ export class DocTab {
       this.md.together.shown();
       window.corillo.markdownShown(); // a note in Corillo's log if this took it past 1 GB (memory-note.ts)
     } else {
-      this.md.syncModel();
-      this.md.unread = null;
-      this.md.replacing = null;
-      this.md.replacedAll = null;
+      const typed = this.md.leave();
       const text = this.md.fromSourceArea();
       const { selectionStart, selectionEnd, value } = this.md.sourceEl;
       this.mode = "formatted";
       this.el.classList.remove("markdown-view");
       // What's typed in the formatted view from now on is a step of its own for Undo.
-      if (this.md.typingGroup) this.view.dispatch(closeHistory(this.view.state.tr));
-      this.md.typingGroup = null;
-      this.md.markdownEl.classList.add("kept"); // so coming back to it is quick, until the document changes here
-      this.md.markdownEl.hidden = true;
+      if (typed) this.view.dispatch(closeHistory(this.view.state.tr));
+      this.md.hide(); // kept laid out, so coming back to it is quick, until the document changes here
       this.formattedEl.hidden = false;
       lineNumbersShown(this.view);
       // The same text, so nothing is re-saved. Undo keeps what came before.
@@ -1385,8 +1129,7 @@ export class DocTab {
       const next = state.apply(closeHistory(replaceBlocks(state, parsed.doc)));
       if (serializeMarkdown(next.doc, parsed.source) !== text) return false;
       this.comments.saveAnchorsNow();
-      this.source = parsed.source;
-      this.view.updateState(next);
+      this.setDoc(next, parsed.source);
       this.comments.reanchor({ active: commentRanges(state).active, selected: changeMarks(state).selected });
       this.countWords();
       this.showIfBlank();
@@ -1626,31 +1369,9 @@ export class DocTab {
 
   // Status ---------------------------------------------------------------------
 
-  private setStatus(status: SaveState): void {
-    this.status = status;
-    this.host.changed(this);
-  }
-
   /** The status bar's words for the save status. */
   statusLabel(): string {
-    switch (this.status) {
-      case "saved":
-        return "Saved";
-      case "pending":
-        return "Saving…";
-      case "conflict":
-        return "Not saved: changed outside Corillo";
-      case "recovered":
-        return "Not saved: brought back after Corillo closed";
-      case "missing":
-        return `Not saved: ${this.problem ?? "the file was moved or deleted"}`;
-      case "trashed":
-        return "Not saved: the file is in the Trash";
-      case "error":
-        // (A save the safety net held back is tried again at the next change, not on a timer.)
-        if (this.problem === HELD_BACK) return `Not saved: ${HELD_BACK}`;
-        return `Not saved: ${this.problem ?? "something went wrong"}. Trying again…`;
-    }
+    return this.saving.label();
   }
 
   /**

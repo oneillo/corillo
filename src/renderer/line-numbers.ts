@@ -4,7 +4,7 @@
 //
 // In the formatted view, a small number in the page's left margin beside each
 // paragraph, heading, list item, table row and line of code, and beside each
-// line with no words (Orlando, 2026-11-09: "it's weird to see missing line
+// line with no words (the owner, 2026-11-09: "it's weird to see missing line
 // numbers"): an empty line, the blank line between two blocks, a code block's
 // fences, a table's row of dashes. In the Markdown view, one beside each line
 // of the file. The style sheet draws them, never

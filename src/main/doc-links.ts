@@ -1,6 +1,6 @@
 // Which links a document has, for the check that the window opens only links
 // that are in its document (see app:open-link and obsidian:open-note in
-// main.ts). The document's text is read here the way the window reads it, so
+// open-links.ts). The document's text is read here the way the window reads it, so
 // both sides agree on what's a link.
 import MarkdownIt from "markdown-it";
 import type { Node } from "prosemirror-model";

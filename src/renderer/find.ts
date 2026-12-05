@@ -25,6 +25,7 @@ import type { DocTab } from "./doc-tab";
 import type { Mode } from "./toolbar";
 import { ICONS } from "./icons";
 import { replaceAllStep } from "./replace-all";
+import { setText } from "./el-with";
 
 /** Beyond this many matches only the current one is highlighted, to keep the page quick. */
 const MAX_HIGHLIGHTS = 2000;
@@ -44,7 +45,14 @@ export function sourceReplaced(textarea: HTMLTextAreaElement): void {
   onSourceReplaced?.(textarea);
 }
 
-/** Holds the highlights in the formatted view and moves them along with edits. */
+/**
+ * Holds where the matches are in the formatted view and moves them along with
+ * edits. They're drawn with the browser's highlights over the page's own words
+ * (paint), not as parts of the page: wrapping matched words in parts of their
+ * own took the page's words out and put new ones in on every letter typed in
+ * the find box, and taking anything out of the page ends the box's run of
+ * typing, so each letter was an Undo step of its own (roadmap Batch 30).
+ */
 export function findPlugin(): Plugin<DecorationSet> {
   return new Plugin<DecorationSet>({
     key: findKey,
@@ -56,18 +64,70 @@ export function findPlugin(): Plugin<DecorationSet> {
         return tr.docChanged && set !== DecorationSet.empty ? set.map(tr.mapping, tr.doc) : set;
       },
     },
-    props: {
-      decorations: (state) => findKey.getState(state),
-    },
     view(view) {
       onEditorChanged?.(view);
       return {
         update(v, previous) {
+          // Drawn again after every change, as the page may have drawn the words again.
+          paint(v);
           if (v.state.doc !== previous.doc) onEditorChanged?.(v);
+        },
+        destroy() {
+          if (painted === view) unpaint();
         },
       };
     },
   });
+}
+
+/** The editor whose matches are highlighted: one at a time, the find bar's; what was drawn, and where. */
+let painted: EditorView | null = null;
+let paintedSet: DecorationSet | null = null;
+let paintedRanges: Range[] = [];
+
+function unpaint(): void {
+  CSS.highlights.delete("find-text");
+  CSS.highlights.delete("find-text-current");
+  painted = null;
+  paintedSet = null;
+  paintedRanges = [];
+}
+
+/** A document range's words on the page, or null if the page doesn't show it as text. */
+function domRange(view: EditorView, from: number, to: number): Range | null {
+  try {
+    const start = view.domAtPos(from, 1);
+    const end = view.domAtPos(to, -1);
+    const range = new Range();
+    range.setStart(start.node, start.offset);
+    range.setEnd(end.node, end.offset);
+    return range;
+  } catch {
+    return null;
+  }
+}
+
+/** Highlight the matches the editor holds, the current one more strongly. */
+function paint(view: EditorView): void {
+  const set = findKey.getState(view.state);
+  if (!set || set === DecorationSet.empty) {
+    if (painted === view) unpaint();
+    return;
+  }
+  // The same matches, their words still on the page (words drawn again leave a range empty): nothing to do,
+  // which keeps a cursor move quick with many matches.
+  if (painted === view && paintedSet === set && paintedRanges.every((r) => !r.collapsed && r.startContainer.isConnected)) return;
+  painted = view;
+  paintedSet = set;
+  const others: Range[] = [];
+  const current: Range[] = [];
+  for (const d of set.find()) {
+    const range = domRange(view, d.from, d.to);
+    if (range) (d.spec.current ? current : others).push(range);
+  }
+  paintedRanges = [...others, ...current];
+  CSS.highlights.set("find-text", new Highlight(...others));
+  CSS.highlights.set("find-text-current", new Highlight(...current));
 }
 
 // Where the search happens: the formatted document, or the Markdown text ------
@@ -131,9 +191,7 @@ class FormattedTarget implements Target {
   show(matches: Match[], current: number, select: boolean) {
     const { state } = this.view;
     const now = matches[current];
-    const decos = highlighted(matches, current).map((m) =>
-      Decoration.inline(m.from, m.to, { class: m === now ? "find-match current" : "find-match" }),
-    );
+    const decos = highlighted(matches, current).map((m) => Decoration.inline(m.from, m.to, {}, { current: m === now }));
     const tr = state.tr.setMeta(findKey, DecorationSet.create(state.doc, decos));
     if (select && now) tr.setSelection(TextSelection.create(state.doc, now.from, now.to)).scrollIntoView();
     this.view.dispatch(tr);
@@ -198,6 +256,11 @@ function overlayFor(textarea: HTMLTextAreaElement): HTMLElement {
   return overlay;
 }
 
+/** Words in place, changed only if they differ. */
+function put(node: Text, words: string): void {
+  if (node.data !== words) node.data = words;
+}
+
 function edit(text: string): void {
   if (text) document.execCommand("insertText", false, text);
   else document.execCommand("delete");
@@ -207,10 +270,51 @@ class SourceTarget implements Target {
   readonly mode = "markdown" as const;
   readonly textarea: HTMLTextAreaElement;
   private overlay: HTMLElement;
+  /**
+   * What the layer holds, drawn again in place: the words before each mark
+   * and after the last (`gaps`, one more than the marks), and the marks with
+   * their words. Marks no match needs stay, empty, for the next search:
+   * taking anything out of the page ends the find box's run of typing, so
+   * each letter would be an Undo step of its own (roadmap Batch 30).
+   */
+  private gaps: Text[] = [];
+  private marks: { el: HTMLElement; words: Text }[] = [];
 
   constructor(readonly tab: DocTab) {
     this.textarea = tab.el.querySelector<HTMLTextAreaElement>("textarea.source")!;
     this.overlay = overlayFor(this.textarea);
+    if (this.overlay.firstChild) this.overlay.replaceChildren();
+  }
+
+  /** The layer showing `text` with `shown` marked, the current one `now`, by changing what it holds in place. */
+  private draw(text: string, shown: Match[], now: Match | undefined): void {
+    if (!this.gaps.length) this.overlay.append((this.gaps[0] = new Text("")));
+    while (this.marks.length < shown.length) {
+      const el = document.createElement("mark");
+      const words = new Text("");
+      el.append(words);
+      const gap = new Text("");
+      this.overlay.append(el, gap);
+      this.marks.push({ el, words });
+      this.gaps.push(gap);
+    }
+    let at = 0;
+    for (let i = 0; i < this.marks.length; i++) {
+      const m = shown[i];
+      const mark = this.marks[i];
+      if (m) {
+        put(this.gaps[i], text.slice(at, m.from));
+        put(mark.words, text.slice(m.from, m.to));
+        mark.el.className = m === now ? "find-match current" : "find-match";
+        at = m.to;
+      } else {
+        put(mark.words, "");
+        mark.el.className = "";
+        put(this.gaps[i + 1], "");
+      }
+    }
+    // The words after the last match, with a space that keeps a last empty line, as the textarea does.
+    put(this.gaps[shown.length], text.slice(at) + " ");
   }
 
   version() {
@@ -233,18 +337,7 @@ class SourceTarget implements Target {
     const { textarea, overlay } = this;
     const text = textarea.value;
     const now = matches[current];
-    const parts = document.createDocumentFragment();
-    let at = 0;
-    for (const m of highlighted(matches, current)) {
-      parts.append(text.slice(at, m.from));
-      const mark = document.createElement("mark");
-      mark.className = m === now ? "find-match current" : "find-match";
-      mark.textContent = text.slice(m.from, m.to);
-      parts.append(mark);
-      at = m.to;
-    }
-    parts.append(text.slice(at) + " "); // keeps a last empty line, as the textarea does
-    overlay.replaceChildren(parts);
+    this.draw(text, highlighted(matches, current), now);
     const scrollbar = textarea.offsetWidth - textarea.clientWidth - 1;
     overlay.style.paddingRight = scrollbar > 0 ? `${parseFloat(getComputedStyle(textarea).paddingRight) + scrollbar}px` : "";
     overlay.hidden = false;
@@ -300,7 +393,9 @@ class SourceTarget implements Target {
 
   clear() {
     this.overlay.hidden = true;
-    this.overlay.replaceChildren();
+    this.overlay.replaceChildren(); // the text isn't kept once the bar is done with it
+    this.gaps = [];
+    this.marks = [];
     this.textarea.classList.remove("finding");
   }
 
@@ -924,7 +1019,7 @@ export class FindBar {
 
   private showCount(): void {
     const query = this.input.value;
-    this.count.textContent = this.notice ?? (query ? countWithComments(this.matches.length, this.current, this.inComments.length, this.onComment) : "");
+    setText(this.count, this.notice ?? (query ? countWithComments(this.matches.length, this.current, this.inComments.length, this.onComment) : ""));
     this.count.classList.toggle("none", !this.notice && !!query && !this.matches.length && !this.inComments.length);
   }
 }

@@ -147,7 +147,18 @@ function snapshot(page: Page) {
         (row) =>
           `${[...row.classList].sort().join(" ")}${row.querySelector<HTMLElement>(".outline-dot")?.hidden === false ? " (changed)" : ""}: ${(row.textContent ?? "").replace(/\s+/g, " ").trim()}`,
       );
-      const matches = [...document.querySelectorAll(`${front} .find-match`)].map((m) => `${m.classList.contains("current") ? "*" : ""}${m.textContent}`);
+      // Find's matches, the current one marked "*": marks on a layer in the Markdown view, the browser's
+      // highlights over the page's words in the formatted view (roadmap Batch 30).
+      const marked = [...document.querySelectorAll(`${front} .find-marks mark.find-match`)].map((m) => `${m.classList.contains("current") ? "*" : ""}${m.textContent}`);
+      const frontEl = document.querySelector(front);
+      const found = (name: string, mark: string) =>
+        ([...((CSS.highlights.get(name) as Set<AbstractRange> | undefined) ?? [])] as Range[])
+          .filter((r) => !r.collapsed && !!frontEl?.contains(r.startContainer))
+          .map((r) => ({ r, words: `${mark}${r.toString()}` }));
+      const matches = [...found("find-text", ""), ...found("find-text-current", "*")]
+        .sort((a, b) => a.r.compareBoundaryPoints(Range.START_TO_START, b.r))
+        .map((m) => m.words)
+        .concat(marked);
       const gutter = document.querySelector(`${front} .line-gutter`);
       return {
         page: shape(root),
@@ -323,7 +334,8 @@ for (const view of ["Formatted", "Markdown"] as const) {
     // What was compared was there: comments' highlights, line numbers, the agent's change drawn, the outline's new heading, Find's matches.
     const last = asEdits.snaps.at(-1)!;
     const shown = JSON.stringify(last.page);
-    for (const there of ["data-comment", "change-mark", ...(view === "Formatted" ? ["data-ln", "find-match"] : [])]) expect(shown, there).toContain(there);
+    for (const there of ["data-comment", "change-mark", ...(view === "Formatted" ? ["data-ln"] : [])]) expect(shown, there).toContain(there);
+    if (view === "Formatted") expect(last.find.matches.length, "Find's matches").toBeGreaterThan(0);
     if (view === "Markdown") expect(JSON.stringify(last.gutter)).toContain("line-gutter");
     expect(last.find.count).toMatch(/^\d+ matches$/);
     expect(last.outline.join("\n")).toContain("Money");

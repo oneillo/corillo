@@ -75,7 +75,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     if (d) dirs.add(d);
   }
   // Electron's own licence is MIT. Chromium's LGPL and MPL parts inside it are
-  // approved as "Chromium as Electron ships it, with its notices" (Orlando,
+  // approved as "Chromium as Electron ships it, with its notices" (the owner,
   // 2026-11-17, widening his approval of 2026-11-08 of Chromium's LGPL and MPL
   // parts): unmodified, with Electron's licence and Chromium's notices in the
   // app, which packaging puts there and each download's check looks for.

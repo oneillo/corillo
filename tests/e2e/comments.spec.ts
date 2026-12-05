@@ -140,8 +140,8 @@ test("an empty comment is thrown away on Escape or on clicking elsewhere; one wi
   await run.app.close();
 });
 
-// Changed 2026-11-09: Edit and Delete moved from words under the message into its "⋯" menu (Orlando's request).
-// Changed 2026-11-12 (Orlando, roadmap Batch 9, item 4): "I also don't want to have to confirm a delete. Deleting
+// Changed 2026-11-09: Edit and Delete moved from words under the message into its "⋯" menu (the owner's request).
+// Changed 2026-11-12 (the owner, roadmap Batch 9, item 4): "I also don't want to have to confirm a delete. Deleting
 // a comment requires enough intentionality given the friction that we don't need to put a gate on it".
 test("you can edit and delete your own comment: Delete deletes it at once, with no question", async () => {
   const run = await openText("Budget is tight this year.\n");
@@ -437,7 +437,7 @@ test("an agent's reply shows under the agent's name, in its own colour, without 
   await run.app.close();
 });
 
-// Changed 2026-11-09: @ in the comment (Orlando's request) took the place of the To menu.
+// Changed 2026-11-09: @ in the comment (the owner's request) took the place of the To menu.
 test("@ lists the document's agents, the default first, and a comment can go to a particular agent", async () => {
   const run = await openText("Section one.\n\nSection two.\n");
   await sendToWindow(run, "agents:changed", [

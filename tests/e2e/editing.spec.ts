@@ -386,6 +386,78 @@ test("in the Markdown view, Undo and Redo in the text act on the text while a co
   await run.app.close();
 });
 
+test("in the Markdown view, a run of typing in a comment box is one Undo step, however slowly it's typed, as in the Formatted view (roadmap Batch 29)", async () => {
+  // The page redraws its status bar a frame after each key in the Markdown view. Redrawn words that hadn't
+  // changed used to be put in afresh, and taking anything out of the page ends the browser's run of typing in
+  // whatever box has the keyboard: each letter typed at a person's pace came back off one Undo at a time.
+  const run = await openText(DOC);
+  const { page } = run;
+  const source = page.locator(".doc:not([hidden]) textarea.source");
+  const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  for (const view of ["Markdown", "Formatted"] as const) {
+    await page.getByRole("button", { name: view }).click();
+    if (view === "Markdown") await source.evaluate((a: HTMLTextAreaElement) => (a.focus(), a.setSelectionRange(9, 9)));
+    else await cursorAtEnd(page, "First point here.");
+    await page.getByRole("button", { name: "Comment", exact: true }).click();
+    const box = page.getByRole("textbox", { name: "New comment" });
+    await expect(box).toBeFocused();
+    // A letter at a time, with the page's redraw after each one done before the next (as when a person types).
+    for (const letter of "abcd") {
+      await page.keyboard.type(letter);
+      await frames();
+    }
+    await expect(box).toHaveValue("abcd");
+    await page.keyboard.press("Meta+z");
+    await expect(box, view).toHaveValue("");
+    await page.getByRole("button", { name: "Cancel" }).click();
+  }
+  await run.app.close();
+});
+
+test("a comment box reaching past the panel's edge still takes a run of typing back in one Undo, in both views (roadmap Batch 30, R29-1)", async () => {
+  // In a short window (shorter than a person can make it, so the card can't fit; as a long comment does in any
+  // window) the new comment's box and buttons reach past the panel's edge, so each key measures where the cursor's
+  // line is, to keep it in sight. That measuring used to put a copy of the box's text into the page and take it
+  // out again, and taking anything out of the page ends the box's run of typing.
+  const run = await openText(DOC);
+  const { app, page } = run;
+  await app.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows()[0];
+    w.setMinimumSize(200, 200);
+    w.setContentSize(w.getContentSize()[0], 260);
+  });
+  const source = page.locator(".doc:not([hidden]) textarea.source");
+  const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  for (const view of ["Markdown", "Formatted"] as const) {
+    await page.getByRole("button", { name: view }).click();
+    if (view === "Markdown") await source.evaluate((a: HTMLTextAreaElement) => (a.focus(), a.setSelectionRange(9, 9)));
+    else await cursorAtEnd(page, "First point here.");
+    await page.getByRole("button", { name: "Comment", exact: true }).click();
+    const box = page.getByRole("textbox", { name: "New comment" });
+    await expect(box).toBeFocused();
+    // The box's buttons are out of the panel's sight, so the cursor's line is measured on each key.
+    // (As keepCaretInSight in comments-panel.ts reckons it: the panel's sight under its top, 12 px in.)
+    const out = await box.evaluate((b) => {
+      const panel = b.closest(".comments-panel")!;
+      const top = Math.max(panel.getBoundingClientRect().top, panel.querySelector(".comments-top")!.getBoundingClientRect().bottom) + 12;
+      const bottom = panel.getBoundingClientRect().bottom - 12;
+      const actions = b.closest('[aria-label="New comment"]:not(textarea)')!.querySelector(".comment-actions-row")!;
+      const r = b.getBoundingClientRect();
+      return r.top < top || Math.max(r.bottom, actions.getBoundingClientRect().bottom) > bottom;
+    });
+    expect(out, `${view}: the box or its buttons reach past the panel's edge`).toBe(true);
+    for (const letter of "abcd") {
+      await page.keyboard.type(letter);
+      await frames();
+    }
+    await expect(box).toHaveValue("abcd");
+    await page.keyboard.press("Meta+z");
+    await expect(box, view).toHaveValue("");
+    await page.getByRole("button", { name: "Cancel" }).click();
+  }
+  await run.app.close();
+});
+
 test("in the Markdown view, Paste and Match Style is an Undo step of its own: the typing before it and after it each stay when it's undone (B10-3)", async () => {
   const run = await openText(DOC);
   const { app, page } = run;

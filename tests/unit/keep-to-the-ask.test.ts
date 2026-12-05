@@ -1,4 +1,4 @@
-// Agents keep to what they were asked (roadmap Batch 9, item 11). Orlando: "I'd
+// Agents keep to what they were asked (roadmap Batch 9, item 11). The owner: "I'd
 // rather that we have good system prompts in our MCP to have agents only focus
 // on parts of the text that are relevant to comments/feedback they have been
 // asked to address." It replaces the outline's Done tick, which kept agents out

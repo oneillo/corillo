@@ -1,6 +1,7 @@
 // Corillo's main process: one window with a tab for each open document. It
-// opens the files and keeps the list of recent documents; the files' saves
-// and watching are in doc-on-disk.ts, and the menus in menus.ts.
+// opens the files; the files' saves and watching are in doc-on-disk.ts, the
+// recent documents in recent-docs.ts, links in open-links.ts, the comments'
+// channels in comment-channels.ts, and the menus in menus.ts.
 import {
   app,
   BrowserWindow,
@@ -19,10 +20,8 @@ import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 // First: every channel the app sets up answers only the window it's for.
 import { plainWebRequests, refusePermissions, windowIs } from "./window-boundary";
-import type { Anchor } from "../core/anchors";
-import type { AnchorUpdate, Author, PassNote, Thread } from "../core/comments";
-import { cleanSpans, cleanUndo } from "../core/options";
-import { CommentService, attempt, type ChangeAnchorReport } from "./comment-service";
+import { CommentService } from "./comment-service";
+import { setUpCommentChannels } from "./comment-channels";
 import { repairConnections, sessionsConnected, setUpAgentConnections } from "./connect-agents";
 import { registerExport } from "./export";
 import { historyHooks, registerHistory, versionHistory } from "./history";
@@ -45,26 +44,21 @@ import { picturesOf } from "./editing";
 import { acceptDisk, follow, forAgents, keepRecords, letGo, nowAt, recheckOpen, noteIdentity, saveDoc, setUpDisk, watchFile, type DocInfo, type OpenDoc, type RenameResult, type SaveOutcome } from "./doc-on-disk";
 import { RecoveryStore } from "./recovery";
 import type { SetAsideKind } from "./store";
-import { readRecentCards, shortFolder, START_SCREEN_CARDS } from "./recent-cards";
-import { draftRequest, MARKDOWN_NAMED, newDocumentName, OPENS_AS_MARKDOWN, shownName } from "../core/doc-names";
-import { recentFile, RecentList } from "./recent-list";
-import { isPicture } from "../core/obsidian";
+import { shortFolder } from "./recent-cards";
+import { draftRequest, newDocumentName, shownName } from "../core/doc-names";
+import { recentFile } from "./recent-list";
+import { setUpRecent } from "./recent-docs";
 import { forgetReadTexts, webPicturesOfText } from "../core/web-pictures";
-import { copiedToWait, picturesOfOptions, WaitingPictures } from "./waiting-pictures";
-import { linkKey, linksIn, notesIn } from "./doc-links";
+import { picturesOfOptions, setUpWaitingPictures } from "./waiting-pictures";
+import { setUpLinks } from "./open-links";
 import { homeDir } from "./agent-tools";
-import { findLinked } from "./vault";
 import { keepQuiet } from "./quiet";
-import { inTrash, putAway } from "./whereabouts";
 import { readView, writeView } from "./view-settings";
 import { applyAppearance } from "./appearance";
 import { placeOnScreens } from "./window-place";
 import { setUpYourTurn, turnFront, turnsGone, turnsQuit } from "./your-turn";
-import { bringBackTabs, forgetTab, setUpOpenTabs, tabsInOrder, tabsQuit, tabsToBringBack, tabsWindowClosed, untilTabsBack, within } from "./open-tabs";
-import { readStandings, type Standing } from "./doc-standing";
-import { movedTo } from "./whereabouts";
+import { bringBackTabs, forgetTab, setUpOpenTabs, tabsInOrder, tabsQuit, tabsToBringBack, tabsWindowClosed, untilTabsBack } from "./open-tabs";
 import { lookAtMemory } from "./memory-note";
-import type { RecentCard } from "./recent-cards";
 
 // An error nobody caught is logged, and the person told in plain words at most once a minute (never a stack trace).
 let lastTrouble = 0;
@@ -160,7 +154,7 @@ const comments = new CommentService(
 const recovery = new RecoveryStore(app.getPath("userData"));
 
 // The document on disk (doc-on-disk.ts): watched, followed when it moves, saved, and outside changes taken in.
-setUpDisk({ docs, send: tell, notice, store, recovery, historyHooks, replaceRecent, picturesWait, keepWaiting: (storeId, wait) => waiting.change(storeId, { wait }) });
+setUpDisk({ docs, send: tell, notice, store, recovery, historyHooks, replaceRecent: (from, to) => replaceRecent(from, to), picturesWait: (storeId, change) => picturesWait(storeId, change) });
 
 function infoOf(doc: OpenDoc): DocInfo {
   return {
@@ -171,8 +165,7 @@ function infoOf(doc: OpenDoc): DocInfo {
     text: doc.diskText,
     threads: comments.threads(doc.storeId),
     notes: comments.notes(doc.storeId),
-    waitingPictures: waitingPictures(doc.storeId, doc.diskText),
-    everyWebPictureWaits: waiting.everyAtOpen(doc.storeId),
+    ...atOpen(doc),
   };
 }
 
@@ -181,10 +174,8 @@ function infoOf(doc: OpenDoc): DocInfo {
 // agent's change, or in a document an agent made, isn't asked for until the
 // person shows it, so a misled agent can't send words to a site by writing
 // them into a picture's address. Only the addresses are kept, with the
-// document's records (store.ts); never the pictures.
-
-// Fails closed: records that can't be read make every web picture in the document wait (the review's R18-9).
-const waiting = new WaitingPictures(store, () => [...docs.values()].map((d) => d.storeId), drawable);
+// document's records (store.ts); never the pictures. The list, the window's
+// channels and the message to the tabs live in waiting-pictures.ts.
 
 /**
  * The web pictures Corillo could still draw for an open document: in its
@@ -215,43 +206,13 @@ function drawable(storeId: string): Set<string> | null {
   return found;
 }
 
-function waitingPictures(storeId: string, text: string): string[] {
-  return waiting.of(storeId, text);
-}
-
-/** Kept, and told to every tab of the document: before the change itself is sent, so no picture is asked for meanwhile. */
-function picturesWait(storeId: string, change: { wait?: string[]; shown?: string[] }): void {
-  waiting.change(storeId, change); // what can't be kept is held while the app runs; the tabs open now hold it too
-  const every = waiting.everyBut(storeId); // undefined if it can't be read now: the tabs keep what they have (R19-7)
-  for (const d of docs.values()) if (d.storeId === storeId) send("pictures:waiting", d.id, { wait: change.wait ?? [], shown: change.shown ?? [], ...(every === undefined ? {} : { every }) });
-}
-
-/** The web pictures that wait in the document at this path, for an export (export.ts leaves them out). */
-function waitingAt(filePath: string, text: string): string[] {
-  const doc = [...docs.values()].find((d) => d.filePath === filePath);
-  try {
-    return waitingPictures(doc?.storeId ?? store.idFor(filePath), text);
-  } catch (err) {
-    console.error("Couldn't find the records of a document being exported, so every web picture in it waits.", err);
-    return [...webPicturesOfText(text)];
-  }
-}
-
-// The person showed a waiting picture, by clicking its marker (only there: images.ts).
-ipcMain.handle("pictures:show", (_e, id: string, address: string) => {
-  const doc = docs.get(String(id));
-  if (!doc || typeof address !== "string") return;
-  picturesWait(doc.storeId, { shown: [address] });
-});
-
-// A copy pasted into a document held web pictures that waited where they were
-// copied from: they wait here too (roadmap Batch 19, item 1, from paste.ts).
-// The window can only add addresses, checked here, to a document it has open.
-ipcMain.handle("pictures:wait", (e, id: unknown, addresses: unknown) => {
-  const doc = docs.get(String(id));
-  const wait = copiedToWait(addresses);
-  if (!win || e.sender !== win.webContents || !doc || !wait.length) return;
-  picturesWait(doc.storeId, { wait });
+const { waiting, picturesWait, atOpen, waitingAt, mayLoad } = setUpWaitingPictures({
+  docs,
+  records: store,
+  drawable,
+  send,
+  handle: (channel, answer) => ipcMain.handle(channel, (e, ...args) => answer(e.sender, ...args)),
+  fromWindow: (sender) => !!win && sender === win.webContents,
 });
 
 // The window -------------------------------------------------------------------
@@ -570,21 +531,31 @@ function openDocument(filePath: string, options: { background?: boolean; long?: 
   } catch (err) {
     return cantReadRecords(abs, err, options.background);
   }
-  noteIdentity(doc);
+  addTab(doc, info, { background: options.background });
+  return doc;
+}
+
+/**
+ * A tab for a document: the one way a tab is made. `read` is false only for
+ * edits brought back to a file gone or unreadable (offerRecovered): nothing
+ * was read from the file, so it isn't noted, nor put on the recent list.
+ */
+function addTab(doc: OpenDoc, info: DocInfo, { background = false, read = true }: { background?: boolean; read?: boolean } = {}): void {
+  if (read) noteIdentity(doc);
   docs.set(doc.id, doc);
   forgetDoneTicks(doc.storeId); // kept by Corillo before roadmap Batch 9, item 9: nothing reads them now
   // The window starts showing the document while the history and the recent
   // list are brought up to date here (all before it can ask anything back).
-  send("tabs:open", info, { background: !!options.background });
+  send("tabs:open", info, { background });
   // An agent has worked on it before: the status bar says whose turn it is.
-  if (historyHooks.opened(abs, text)) send("agent:worked", doc.id);
+  // Nothing read from a file gone or unreadable: History is only asked, not told of a text (B27-3).
+  if (read ? historyHooks.opened(doc.storeId, doc.diskText) : historyHooks.agentWorked(doc.storeId)) send("agent:worked", doc.id);
   watchFile(doc);
-  addRecent(abs);
+  if (read) addRecent(doc.filePath);
   agents.service.opened(doc.storeId);
-  if (!options.background) bringForward();
+  if (!background) bringForward();
   sweepNow();
   lookAtMemory(docs); // a note in Corillo's log if this took it past 1 GB (memory-note.ts)
-  return doc;
 }
 
 /** A document long enough to slow the window down, though not too big to open. */
@@ -949,56 +920,15 @@ ipcMain.handle("doc:copy-path", (_e, id: string) => {
   return doc.filePath;
 });
 
-// Comments -----------------------------------------------------------------------
-// Kept in Corillo's data folder, never in the document. The window acts for the person.
+// Comments (comment-channels.ts) ------------------------------------------------------
 
-const person: Author = { kind: "person" };
-const storeOf = (id: string) => docFor(id).storeId;
-
-// `mention` is the agent the person named with @ (or null): the comment is for it.
-const mentionOf = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null);
-ipcMain.handle("comments:add", (_e, id: string, body: string, anchor: Anchor | null, mention: unknown) =>
-  attempt(() => comments.add(storeOf(id), person, body, anchor, mentionOf(mention), mentionOf(mention))),
-);
-ipcMain.handle("comments:reply", (_e, id: string, threadId: string, body: string, mention: unknown) =>
-  attempt(() => comments.reply(storeOf(id), threadId, person, body, mentionOf(mention))),
-);
-ipcMain.handle("comments:edit", (_e, id: string, threadId: string, messageId: string, body: string, mention: unknown) =>
-  attempt(() => comments.edit(storeOf(id), threadId, messageId, person, body, mention === undefined ? undefined : mentionOf(mention))),
-);
-ipcMain.handle("comments:delete", (_e, id: string, threadId: string, messageId: string) =>
-  attempt(() => comments.remove(storeOf(id), threadId, messageId, person)),
-);
-// Undo straight after a delete (roadmap Batch 9, item 4): only the very message just deleted comes back.
-ipcMain.handle("comments:restore", (_e, id: string, threadId: string, messageId: string) =>
-  attempt(() => comments.restore(storeOf(id), String(threadId), String(messageId), person)),
-);
-ipcMain.handle("comments:resolve", (_e, id: string, threadId: string, resolved: boolean) =>
-  attempt(() => comments.resolve(storeOf(id), threadId, person, resolved)),
-);
-// The person applied an option on an agent's reply (roadmap Batch 3, item 2).
-ipcMain.handle("comments:choose", (_e, id: string, threadId: string, messageId: string, option: number, spans: unknown, undo: unknown) =>
-  attempt(() => comments.choose(storeOf(id), String(threadId), String(messageId), person, Number(option), cleanSpans(spans), cleanUndo(undo))),
-);
-ipcMain.on("comments:anchors", (_e, id: string, anchors: Record<string, AnchorUpdate>) => {
-  const doc = docs.get(id);
-  try {
-    if (doc) comments.setAnchors(doc.storeId, anchors);
-  } catch (err) {
-    console.error("Couldn't keep where the comments are now.", err); // found again next time
-  }
+setUpCommentChannels({
+  docs,
+  docFor,
+  comments,
+  handle: (channel, answer) => ipcMain.handle(channel, answer),
+  on: (channel, listener) => ipcMain.on(channel, listener),
 });
-// Agents' changes for comments (see core/change-links.ts): where the person's edits moved them.
-ipcMain.on("changes:anchors", (_e, id: string, report: ChangeAnchorReport) => {
-  const doc = docs.get(id);
-  try {
-    if (doc && report && typeof report === "object") comments.setChangeAnchors(doc.storeId, report);
-  } catch (err) {
-    console.error("Couldn't keep where the agents' changes are now.", err);
-  }
-});
-// The person marked an agent's note done (roadmap Batch 2, item 3).
-ipcMain.handle("notes:done", (_e, id: string, note: string) => attempt(() => comments.doneNote(storeOf(id), String(note))));
 
 // Agents -------------------------------------------------------------------------
 // Agent tools connect through Corillo's connector (src/mcp/server.ts) over a
@@ -1011,7 +941,7 @@ const agents = setUpAgents(
     front: () => (activeDoc ? (docs.get(activeDoc) ?? null) : null),
     readText,
     ...forAgents, // an agent's writes reach the document on disk (doc-on-disk.ts)
-    picturesWait: (storeId, addresses) => picturesWait(storeId, { wait: addresses }),
+    picturesWait,
     send: tell,
     seen: rememberAgents,
     connected: (names, left, clients) => {
@@ -1137,204 +1067,32 @@ setUpPictures({ docs, docFor, ensureWindow });
 // The window asks about pictures only its open documents can show (see editing.ts).
 picturesOf(() => docs.values());
 
-// Recent documents ---------------------------------------------------------------
+// Recent documents (recent-docs.ts) ------------------------------------------------
 
-// Kept in memory (see recent-list.ts), so building the menus never waits on the disk.
-const recent = new RecentList(recentFile(() => path.join(app.getPath("userData"), "recent.json")));
 /** While Corillo starts, the menus are built once, after the documents it opens with. */
 let launching = true;
 
-/** The recent list changed: the menus and the start screen show it again. */
-function recentChanged(): void {
-  if (!launching) buildMenu();
-  if (win && !win.isDestroyed() && rendererReady) win.webContents.send("app:recent-changed");
-}
-
-// Each document opened also goes on the Mac's own list of recent documents, which the Dock icon's menu and
-// Apple menu > Recent Items show, named by the Mac (with ".md"). Corillo never empties that list: not at
-// launch, nor when a document leaves Open Recent, nor with Clear Menu, so they keep his documents (review of
-// Batch 11, B11R-7, which undid F-24's Dock menu of Corillo's own and its emptying of the Mac's list).
-
-function addRecent(filePath: string): void {
-  recent.add(filePath);
-  if (process.platform === "darwin") app.addRecentDocument(filePath);
-  recentChanged();
-}
-
-/** An open document renamed or moved: the Mac's list gets it where it is now too. */
-function replaceRecent(oldPath: string, newPath: string): void {
-  recent.replace(oldPath, newPath);
-  if (process.platform === "darwin") app.addRecentDocument(newPath);
-  recentChanged();
-}
-
-let recheckingRecent: Promise<void> | null = null;
-/** Look again, without holding anything up, which recent documents are there (coming back to Corillo). */
-function recheckRecent(): Promise<void> {
-  recheckingRecent ??= recent
-    .recheck()
-    .then((changed) => {
-      if (changed) buildMenu();
-    })
-    .catch((err) => console.error("Couldn't look again at the recent documents.", err))
-    .finally(() => (recheckingRecent = null));
-  return recheckingRecent;
-}
-
-// The start screen's cards show missing documents too, so they can be taken off the list;
-// one found missing there leaves File > Open Recent at the same time.
-ipcMain.handle("app:recent-cards", async () => {
-  let cards = await cardsWithStandings(recent.all().slice(0, START_SCREEN_CARDS));
-  // Moved or renamed since: looked for by identity on disk, and shown where it is now.
-  const missing = cards.filter((c) => c.state === "missing").map((c) => c.path);
-  if (missing.length) {
-    const finding = followMoved(missing);
-    const found = await within(finding, FOLLOW_WAIT_MS);
-    if (found?.size) cards = await cardsWithStandings(recent.all().slice(0, START_SCREEN_CARDS));
-    else if (found === null) void finding.then((late) => late.size && recentChanged());
-  }
-  let changed = false;
-  for (const card of cards) if (card.state === "missing") changed = recent.missing(card.path) || changed;
-  if (changed) buildMenu();
-  return cards;
+const { recent, addRecent, replaceRecent, recentChanged, recheckRecent, followMoved, openRecent, clearRecent } = setUpRecent({
+  docs,
+  file: recentFile(() => path.join(app.getPath("userData"), "recent.json")),
+  store,
+  agentsOn: (id) => agents.service.agentsOn(id),
+  addRecentDocument: (filePath) => app.addRecentDocument(filePath),
+  buildMenu,
+  page: () => (win && !win.isDestroyed() && rendererReady ? win.webContents : null),
+  launching: () => launching,
+  handle: (channel, answer) => ipcMain.handle(channel, answer),
+  openDocument: (filePath) => openDocument(filePath),
+  ask: (options) => dialog.showMessageBox(ensureWindow(), options),
+  chooseFile: (options) => dialog.showOpenDialog(options),
+  cantReadRecords: (filePath, err) => cantReadRecords(filePath, err),
 });
-ipcMain.handle("app:forget-recent", (_e, filePath: unknown) => {
-  if (typeof filePath !== "string") return;
-  recent.forget(filePath);
-  recentChanged();
-});
-ipcMain.handle("app:clear-recent", () => clearRecent());
-
-function clearRecent(): void {
-  recent.clear();
-  recentChanged();
-}
 
 // Tests set the recent list by writing its file, as it is before Corillo
 // starts; this reads it again. Only the app itself can say it, not a page.
 (app as NodeJS.EventEmitter).on("corillo-recent-from-disk", () => {
   recent.reload();
   recentChanged();
-});
-
-// Where each recent document stands, and recent documents moved while closed (roadmap Batch 4, item 3).
-
-/** How long the cards, once read, wait for where their documents stand; after that they show without it, and it follows. */
-const STANDING_GRACE_MS = 50;
-/** How long the start screen waits to find documents moved while closed before calling them can't be found (they follow if found later). */
-const FOLLOW_WAIT_MS = 1500;
-/** Standings read too late for the cards they were for: the next look uses them, once. */
-let lateStandings: Map<string, Standing | null> | null = null;
-
-/** The cards for these documents, each with where it stands: read alongside them, and never holding them up for long. */
-async function cardsWithStandings(paths: string[]): Promise<RecentCard[]> {
-  const late = lateStandings;
-  lateStandings = null;
-  const asking = paths.filter((p) => !late?.has(p));
-  const standings = readStandings(asking, store, (id) => agents.service.agentsOn(id)).catch(() => asking.map(() => null));
-  const cards = await readRecentCards(paths, homeDir());
-  const inTime = await within(standings, STANDING_GRACE_MS);
-  if (!inTime) {
-    void standings.then((s) => {
-      lateStandings = new Map(asking.map((p, i) => [p, s[i]]));
-      if (win && rendererReady) win.webContents.send("app:recent-changed");
-    });
-  }
-  const by = new Map(late ?? []);
-  inTime?.forEach((s, i) => by.set(asking[i], s));
-  return cards.map((c) => (c.state === "ok" ? { ...c, standing: by.get(c.path) ?? null } : c));
-}
-
-/**
- * Recent documents not at their paths, looked for by their identity on disk
- * (all in one helper run). One moved or renamed while closed has what Corillo
- * keeps for it and its place on the list follow it, and Open Recent with
- * them. One in a Trash, or put away in a hidden or temporary
- * folder, isn't followed: it's gone, as if deleted. Says where each found went.
- */
-async function followMoved(paths: string[]): Promise<Map<string, string>> {
-  const found = new Map<string, string>();
-  try {
-    const known = store.knownAt(paths);
-    const open = new Set([...docs.values()].map((d) => d.storeId));
-    const items = paths.flatMap((was, i) => {
-      const k = known[i];
-      return k && !open.has(k.id) ? [{ was, k }] : [];
-    });
-    if (!items.length) return found;
-    const went = await movedTo(items.map(({ was, k }) => ({ was, id: { ino: k.ino, dev: k.dev } })));
-    items.forEach(({ was, k }, i) => {
-      const to = went[i];
-      if (!to || !recent.all().includes(was)) return;
-      store.moved(k.id, to);
-      recent.moved(was, to);
-      found.set(was, to);
-    });
-  } catch (err) {
-    console.error("Couldn't look for recent documents that moved.", err);
-  }
-  if (found.size && !launching) buildMenu();
-  return found;
-}
-
-// Found moved by the look after launch (or opened where it went): the recent list follows it, unless it's gone to a Trash or put away.
-store.onFoundMoved = (from, to) => {
-  if (inTrash(to) || putAway(to, from) || !recent.moved(from, to)) return;
-  recentChanged();
-};
-
-/**
- * Find it… on a card that can't be found: the person shows Corillo where the
- * document is now. The file chosen is checked to be that document (the same
- * file on disk, or the text Corillo last saved) before its comments and
- * history join it. Another file opens as itself, if the person still wants
- * it, and the card stays.
- */
-ipcMain.handle("app:find-recent", async (_e, filePath: unknown) => {
-  if (typeof filePath !== "string" || !recent.all().includes(filePath)) return;
-  const name = named(filePath);
-  const { canceled, filePaths } = await dialog.showOpenDialog({
-    message: `Choose ${name} where it is now.`,
-    defaultPath: path.dirname(filePath),
-    properties: ["openFile"],
-    filters: [
-      { name: "Markdown", extensions: ["md", "markdown", "mdown", "txt"] },
-      { name: "All files", extensions: ["*"] },
-    ],
-  });
-  const picked = !canceled && filePaths[0] ? path.resolve(filePaths[0]) : null;
-  if (!picked) return;
-  if (picked === filePath) return openRecent(filePath); // back in its place
-  let text: string;
-  try {
-    text = readText(picked);
-  } catch {
-    openDocument(picked); // says why it can't be opened
-    return;
-  }
-  const was = store.knownAt([filePath])[0];
-  let same: boolean;
-  try {
-    same = !was || store.isDocument(was.id, picked, text);
-    if (same && was) store.moved(was.id, picked);
-  } catch (err) {
-    cantReadRecords(picked, err);
-    return;
-  }
-  if (same) {
-    recent.moved(filePath, picked);
-    openDocument(picked);
-    return;
-  }
-  const { response } = await dialog.showMessageBox(ensureWindow(), {
-    type: "question",
-    message: `That isn't ${name} as Corillo knew it.`,
-    detail: "It's another file, so it opens as a document of its own, without the comments and history of the one that can't be found.",
-    buttons: ["Open It Anyway", "Cancel"],
-    defaultId: 0,
-    cancelId: 1,
-  });
-  if (response === 0) openDocument(picked);
 });
 
 // Asking from the window -------------------------------------------------------------
@@ -1358,120 +1116,15 @@ ipcMain.handle("app:open-path", (_e, filePath: unknown, dropped: unknown) => {
   console.error("The window asked to open a file that wasn't offered to it, so Corillo didn't.");
 });
 
-/**
- * Open a document from the recent list (the start screen, File > Open
- * Recent). One that was moved or deleted since says so, and leaves the Open
- * Recent menu; its start-screen card says it can't be found.
- */
-async function openRecent(filePath: string): Promise<void> {
-  if (fs.existsSync(filePath)) {
-    openDocument(filePath);
-    return;
-  }
-  const now = (await followMoved([filePath])).get(filePath);
-  if (now) {
-    openDocument(now);
-    return;
-  }
-  recent.missing(filePath); // shown again without it (it stays remembered, in case it comes back)
-  recentChanged();
-  await dialog.showMessageBox(ensureWindow(), {
-    type: "info",
-    message: `Corillo can't find ${named(filePath)}.`,
-    detail: "It may have been moved, renamed or deleted.",
-  });
-}
-// The window opens a link only if it's in the document: the document's text
-// as last saved is read the same way the window reads it (see doc-links.ts).
-// A link typed a moment ago and clicked at once is waited for until that
-// typing is saved (within two seconds, see the tab's saving).
-const LINK_SAVE_WAIT_MS = 3000;
-
-/** A link the window asked to open isn't in its document as saved: refused, and the person is told. */
-function linkRefused(doc: OpenDoc, what: "link" | "note link"): void {
-  notice(
-    `Corillo can't open this ${what}.`,
-    "It opens only links saved in the document, and this one isn't saved there. If the document can't be saved right now, the status bar says why.",
-    doc.id,
-  );
-}
-
-/** Whether the document's text, as last saved, passes this test, waiting a moment for typing not saved yet. */
-async function inDocument(doc: OpenDoc, has: (text: string) => boolean): Promise<boolean> {
-  const until = Date.now() + LINK_SAVE_WAIT_MS;
-  let looked: string | null = null;
-  for (;;) {
-    if (doc.diskText !== looked) {
-      looked = doc.diskText;
-      if (has(looked)) return true;
-    }
-    if (Date.now() >= until || !docs.has(doc.id)) return false;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-}
-
-// A link in a document (Cmd-click, or Open Link): a web or email address
-// opens in the browser. A link to a file follows the Obsidian links' rules
-// below: a document opens in a tab, another kind of file is shown in Finder,
-// never run, and one that can't be found says so. A heading the window
-// couldn't find in the document (#risks) says so too.
-ipcMain.handle("app:open-link", async (_e, href: unknown, id: unknown) => {
-  if (typeof href !== "string" || typeof id !== "string") return;
-  const doc = docs.get(id);
-  if (!doc) return;
-  // Only a link that's in the document, which the person clicked: one the window made up is refused.
-  if (!href.startsWith("#") && !(await inDocument(doc, (text) => linksIn(text).has(linkKey(href))))) {
-    linkRefused(doc, "link");
-    return;
-  }
-  if (/^(https?|mailto):/i.test(href)) return shell.openExternal(linkKey(href)); // written as browsers expect: Café as Caf%C3%A9
-  const say = (message: string, detail: string) => dialog.showMessageBox(ensureWindow(), { type: "info", message, detail });
-  const decoded = (part: string) => {
-    try {
-      return decodeURIComponent(part);
-    } catch {
-      return part;
-    }
-  };
-  if (href.startsWith("#")) {
-    const heading = decoded(href.slice(1)).trim();
-    if (heading) await say(`Corillo can't find the heading "${heading}".`, "It isn't in this document. It may have been renamed or taken out.");
-    return;
-  }
-  // Any other kind of address isn't Corillo's to open. (A file: address isn't a link in a document: Markdown readers leave it as text.)
-  if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return;
-  const written = decoded(href.replace(/[?#].*$/, ""));
-  if (!written) return;
-  let file: string | null = path.resolve(path.dirname(doc.filePath), written);
-  if (!fs.existsSync(file)) file = path.isAbsolute(written) ? null : await findLinked(doc.filePath, written);
-  if (file && OPENS_AS_MARKDOWN.test(file) && fs.statSync(file).isFile()) openDocument(file);
-  else if (file) shell.showItemInFolder(file); // another kind of file is shown in Finder, never run
-  else await say(`Corillo can't find "${written}".`, "It isn't where the link points. It may not have been written yet, or it may have been moved or renamed.");
-});
-
-// Obsidian links (see vault.ts for where Corillo looks).
-ipcMain.handle("obsidian:find-picture", async (_e, id: string, name: string) => {
-  const doc = docs.get(id);
-  if (!doc || typeof name !== "string" || !isPicture(name)) return null; // a picture, never another kind of file
-  const file = await findLinked(doc.filePath, name);
-  return file ? pathToFileURL(file).href : null;
-});
-ipcMain.handle("obsidian:open-note", async (_e, id: string, target: string) => {
-  const doc = docs.get(id);
-  if (!doc || typeof target !== "string") return;
-  if (!(await inDocument(doc, (text) => notesIn(text).has(target)))) {
-    linkRefused(doc, "note link");
-    return;
-  }
-  const file = await findLinked(doc.filePath, target);
-  if (file && MARKDOWN_NAMED.test(file)) openDocument(file);
-  else if (file) shell.showItemInFolder(file); // another kind of file is shown in Finder, never run
-  else
-    await dialog.showMessageBox(ensureWindow(), {
-      type: "info",
-      message: `Corillo can't find the note "${target}".`,
-      detail: "It isn't next to this document or anywhere in its Obsidian vault. It may not have been written yet, or it may have been renamed.",
-    });
+// Links in a document, Obsidian's among them (open-links.ts).
+setUpLinks({
+  docs,
+  notice,
+  openDocument: (filePath) => openDocument(filePath),
+  say: (message, detail) => dialog.showMessageBox(ensureWindow(), { type: "info", message, detail }),
+  openExternal: (url) => shell.openExternal(url),
+  showInFinder: (file) => shell.showItemInFolder(file),
+  handle: (channel, answer) => ipcMain.handle(channel, answer),
 });
 
 // Word and PDF export (see export.ts).
@@ -1687,7 +1340,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     refusePermissions();
-    plainWebRequests((url) => waiting.blocks(url)); // the windows ask the web for pictures without cookies or a name that says who asks, and never for one that waits
+    plainWebRequests(mayLoad); // the windows ask the web for pictures without cookies or a name that says who asks, and only for one he showed or the window is drawing that doesn't wait
     applyAppearance(); // before the first window, so it opens in the colours chosen
     // An agent's call waits for the tabs Corillo is bringing back, if it is, so it finds them open (open-tabs.ts).
     agents.listen(socketPathFor(app.getPath("userData")), untilTabsBack);
@@ -1821,10 +1474,16 @@ function offerRecovered(): void {
     if (!doc) {
       // Gone (or unreadable) since: a tab with the edits, ready to save somewhere.
       const missing = disk.kind === "missing";
-      doc = { id: randomUUID(), storeId: id, filePath: path.resolve(entry.filePath), diskText: entry.base, missing };
-      docs.set(doc.id, doc);
-      watchFile(doc);
-      send("tabs:open", infoOf(doc), { background: true });
+      const gone: OpenDoc = { id: randomUUID(), storeId: id, filePath: path.resolve(entry.filePath), diskText: entry.base, missing };
+      let info: DocInfo;
+      try {
+        info = infoOf(gone);
+      } catch (err) {
+        cantReadRecords(gone.filePath, err, true); // the edits stay kept for the next time
+        continue;
+      }
+      addTab(gone, info, { background: true, read: false });
+      doc = gone;
     }
     send("doc:recovered", doc.id, entry.text);
     if (doc.missing) send("doc:missing", doc.id);

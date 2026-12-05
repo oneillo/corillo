@@ -13,6 +13,7 @@ import { AgentSession } from "./agent-session";
 
 const STATUS = "#save-status";
 const BANNER = ".doc:not([hidden]) .banner";
+const TURN = "#turn-status .turn-text";
 
 const tempFolder = (prefix: string) => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
 
@@ -287,6 +288,54 @@ test("brought-back edits can be set aside for the saved version", async () => {
   await expect.poll(() => readdirSync(recovery).length).toBe(0);
   expect(readFileSync(run.file, "utf8")).toBe("Restored from a backup.\n");
   await again.app.close();
+});
+
+test("edits brought back for a document whose file went, which an agent has worked on: the status bar still says whose turn it is (S21-56)", async () => {
+  const dataDir = tempFolder("corillo-data-");
+  const run = await launchOn("Ours.\n", dataDir);
+  const { session } = await AgentSession.start(dataDir);
+  try {
+    await session.ok("take_document", { path: run.file });
+    await session.ok("edit_document", { path: run.file, edits: [{ find: "Ours.", replace: "Ours, edited." }] });
+    await session.ok("finish_editing", { path: run.file });
+  } finally {
+    await session.stop();
+  }
+  await expect(run.page.locator(TURN)).toHaveText(/^With you/);
+  // The file goes while the person types: the edits are kept in the data folder.
+  unlinkSync(run.file);
+  await expect(run.page.locator(BANNER)).toBeVisible();
+  await cursorAtEnd(run.page, "Ours, edited.");
+  await run.page.keyboard.type(" Mine.");
+  const recovery = join(dataDir, "recovery");
+  await expect.poll(() => (existsSync(recovery) ? readdirSync(recovery).length : 0)).toBe(1);
+  await run.page.getByRole("button", { name: "History", exact: true }).click();
+  const versions = run.page.locator(".doc:not([hidden]) .history-who");
+  await expect(versions).toHaveCount(2);
+  const history = await versions.allTextContents();
+  run.app.process().kill("SIGKILL");
+  await run.app.close().catch(() => undefined);
+  writeFileSync(join(dataDir, "open-tabs.json"), JSON.stringify({ tabs: [], front: null }));
+  writeFileSync(join(dataDir, "recent.json"), JSON.stringify([]));
+  // History fell behind the file (B27-3: a save went through, its history write didn't): the kept text isn't History's latest.
+  const [kept] = readdirSync(recovery);
+  const entry = JSON.parse(readFileSync(join(recovery, kept), "utf8"));
+  writeFileSync(join(recovery, kept), JSON.stringify({ ...entry, base: "Ours, as History never knew it.\n" }));
+
+  // Next launch: the edits come back in a tab of their own, which is like any other tab of a document an agent worked on.
+  const again = await launch([], dataDir);
+  await again.page.waitForSelector(".ProseMirror");
+  await expect(again.page.locator(EDITOR)).toContainText("Ours, edited. Mine.");
+  await expect(again.page.locator(TURN)).toHaveText(/^With you/);
+  expect(existsSync(run.file)).toBe(false);
+  // Nothing was read from a file that isn't there: it isn't put on the recent list (B27-5), and History gains no version for it (B27-3).
+  const recent = join(dataDir, "recent.json");
+  expect(existsSync(recent) ? JSON.parse(readFileSync(recent, "utf8")) : []).not.toContain(run.file);
+  await again.page.getByRole("button", { name: "History", exact: true }).click();
+  await expect(again.page.locator(".doc:not([hidden]) .history-who")).toHaveText(history);
+  // Closing would ask what to do with the edits: that's another test's.
+  again.app.process().kill("SIGKILL");
+  await again.app.close().catch(() => undefined);
 });
 
 test("the Markdown view keeps Windows line endings and the byte-order mark", async () => {

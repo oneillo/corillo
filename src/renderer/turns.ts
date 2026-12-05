@@ -5,7 +5,7 @@
 //
 // The status bar always says whose turn it is, once an agent has worked on
 // the document: "With you", or "Claude is editing" with the agent's colour
-// (Orlando, 2026-11-09). A document no agent has touched shows nothing there.
+// (the owner, 2026-11-09). A document no agent has touched shows nothing there.
 import type { AgentInfo, CorilloApi } from "../preload/preload";
 import type { DocTab } from "./doc-tab";
 import { coquiFrog, frogsChanged, paintFrog } from "./tab-coqui";

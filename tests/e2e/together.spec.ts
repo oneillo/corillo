@@ -605,7 +605,7 @@ test("resolving a comment while the agent works on it: the agent is told plainly
   await expect(notice(page)).toBeHidden();
 });
 
-// Changed 2026-11-09: @ in the comment (Orlando's request) took the place of the To menu.
+// Changed 2026-11-09: @ in the comment (the owner's request) took the place of the To menu.
 test("the @ list follows the agents: when the default agent's session ends, the next one to look becomes the default", async () => {
   const { page, file } = await start();
   const claude = await agent();

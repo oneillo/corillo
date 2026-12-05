@@ -63,7 +63,6 @@ async function claudeHoldingPlan(watched: boolean) {
     historyHooks: { saved: () => {}, overwriting: () => {}, outside: () => {} } as never,
     replaceRecent: () => {},
     picturesWait: () => {},
-    keepWaiting: () => {},
   });
   const doc: OpenDoc = { id: "tab-1", storeId: "plan", filePath: file, diskText: TEXT };
   docs.set(doc.id, doc);

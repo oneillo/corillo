@@ -330,6 +330,8 @@ async function showDocument(payload: DocumentRequest): Promise<{ brokenDiagrams:
     // None waits here: this page shows only the pictures main prepared for it, a waiting one left out
     // (export-pictures.ts), and its session loads nothing from the web (export.ts).
     waits: () => false,
+    // Nothing to tell: what this page shows of the web is what main prepared for it.
+    ready: () => null,
   };
   const { doc, source } = parseMarkdown(payload.text);
   const state = EditorState.create({

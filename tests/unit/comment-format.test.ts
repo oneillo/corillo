@@ -96,7 +96,7 @@ describe("who a comment is for", () => {
     expect(toLabel(fromAgent)).toBeNull();
   });
 
-  // Orlando, 2026-11-09: @ to tag an agent, which replaced the To menu.
+  // The owner, 2026-11-09: @ to tag an agent, which replaced the To menu.
   it("says To beside each of the person's messages that named an agent with @", () => {
     const t = thread("@Claude tighten this.", { to: "Writer" });
     t.messages[0].mention = "Claude";
@@ -143,7 +143,7 @@ describe("words on the panel", () => {
   });
 });
 
-// Orlando, 2026-11-09: no Review button when an agent is done; a status line
+// The owner, 2026-11-09: no Review button when an agent is done; a status line
 // says so and hands the document back. Kept short (the lead's version he
 // agreed to): "Claude is done. Back to you. 3 comments to read."
 describe("the line at the top when an agent is done", () => {

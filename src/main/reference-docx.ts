@@ -6,12 +6,12 @@
 //
 // The look: one sans-serif (Aptos, Word's current default), comfortable line
 // spacing, quiet code blocks, and tables with a light rule under the header
-// row. Text has no space before or after it (Orlando, 2026-11-09: "I don't
+// row. Text has no space before or after it (the owner, 2026-11-09: "I don't
 // love space before or after plain text in Word, except as needed for
 // separating headers and other elements like tables"): the space is the
 // empty lines the file has, each an empty paragraph (blankLinesForWord in
 // export-prep.ts). Headings keep a small separation, the same at every level,
-// and tables the room in their cells. No coloured text (Orlando): every word is in Word's automatic colour,
+// and tables the room in their cells. No coloured text (the owner): every word is in Word's automatic colour,
 // headings set apart by size and weight. Colour is only in what frames the
 // text: the rule beside a quote, a callout's box, code's grey ground.
 import { makeZip } from "./zip";

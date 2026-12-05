@@ -267,6 +267,8 @@ const api = {
   showWebPicture: (id: string, address: string): Promise<void> => ipcRenderer.invoke("pictures:show", id, address),
   /** Web pictures in a copy pasted into a document that waited where they came from: they wait there too (paste.ts). Adds only; addresses only. */
   waitWebPictures: (id: string, addresses: string[]): Promise<void> => ipcRenderer.invoke("pictures:wait", id, addresses),
+  /** The window is about to draw these web pictures in a document (images.ts, diagrams.ts): the app lets the window ask the web only for those it was told of (G21-1). Addresses only. */
+  drawWebPictures: (id: string, addresses: string[]): Promise<string[]> => ipcRenderer.invoke("pictures:draw", id, addresses),
   /** Web pictures that now wait for the person in a document, or were shown (roadmap Batch 18, item 1). */
   onPicturesWaiting: (cb: (id: string, change: { wait: string[]; shown: string[]; every?: string[] | null }) => void) => on("pictures:waiting", cb),
   /** For pictures on this Mac (file addresses): when each last changed, with its size, or null if it isn't there. */

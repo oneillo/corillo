@@ -5,7 +5,7 @@
 // speaking MCP to it.
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { clickMenu, cursorAtEnd, openText, selectText, settle, EDITOR, type Running } from "./helpers";
+import { clickMenu, cursorAtEnd, openText, selectText, settle, findMarks, EDITOR, type Running } from "./helpers";
 import { AgentSession } from "./agent-session";
 
 const PLAN = "# Plan\n\nWe should hire two people this quarter.\n\n## Budget\n\nThe budget is tight.\n\n## Risks\n\nHiring takes long.\n";
@@ -182,7 +182,7 @@ for (const by of ["agent", "app"] as const) {
     ]);
     await expect(page.locator(EDITOR)).toContainText("Within budget");
     await expect(page.locator(COUNT)).toHaveText(/ 4$|^4 matches$/);
-    await expect(page.locator(`${EDITOR} .find-match`)).toHaveText(["budget", "Budget", "budget", "budget"]);
+    await expect.poll(() => findMarks(page).then((m) => m.all)).toEqual(["budget", "Budget", "budget", "budget"]);
   });
 
   test(`in the Markdown view, Find's matches are on their words as soon as ${who(by)} change shows, then counted again`, async () => {
@@ -209,7 +209,7 @@ for (const by of ["agent", "app"] as const) {
       { find: "The budget is tight.", replace: "The budget is tight, the budget says." },
     ]);
     expect(await same).toBe(true);
-    const marks = page.locator(".doc:not([hidden]) .find-marks mark");
+    const marks = page.locator(".doc:not([hidden]) .find-marks mark.find-match");
     await expect(marks).toHaveText(["budget", "Budget", "budget", "budget"]);
     await expect(page.locator(COUNT)).toHaveText(/ 4$|^4 matches$/);
   });

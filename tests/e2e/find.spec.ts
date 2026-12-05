@@ -1,6 +1,6 @@
 // Find and replace, in the formatted view and the Markdown view.
 import { test, expect, type Page } from "@playwright/test";
-import { openText, openAlso, expectFile, cursorAtEnd, settle, clickMenu, selectText, EDITOR } from "./helpers";
+import { openText, openAlso, expectFile, cursorAtEnd, settle, clickMenu, selectText, findMarks, EDITOR } from "./helpers";
 
 const DOC = "# Pets\n\nThe cat sat. A cat ran. Cats nap.\n";
 
@@ -19,12 +19,12 @@ test("Cmd+F opens the find bar, highlights every match and counts them", async (
   await find(run.page, "cat");
   await expect(bar(run.page)).toBeVisible();
   await expect(count(run.page)).toHaveText("1 of 3");
-  await expect(run.page.locator(`${EDITOR} .find-match`)).toHaveCount(3);
-  await expect(run.page.locator(`${EDITOR} .find-match.current`)).toHaveCount(1);
-  await expect(run.page.locator(`${EDITOR} .find-match.current`)).toHaveText("cat");
+  await expect.poll(() => findMarks(run.page).then((m) => m.all.length)).toBe(3);
+  await expect.poll(() => findMarks(run.page).then((m) => m.current.length)).toBe(1);
+  await expect.poll(() => findMarks(run.page).then((m) => m.current)).toEqual(["cat"]);
   await findField(run.page).fill("dog");
   await expect(count(run.page)).toHaveText("No matches");
-  await expect(run.page.locator(`${EDITOR} .find-match`)).toHaveCount(0);
+  await expect.poll(() => findMarks(run.page).then((m) => m.all.length)).toBe(0);
   await run.app.close();
 });
 
@@ -180,7 +180,7 @@ test("Escape closes the find bar and leaves the match selected", async () => {
   await expect(count(run.page)).toHaveText("1 of 1");
   await run.page.keyboard.press("Escape");
   await expect(bar(run.page)).toBeHidden();
-  await expect(run.page.locator(`${EDITOR} .find-match`)).toHaveCount(0);
+  await expect.poll(() => findMarks(run.page).then((m) => m.all.length)).toBe(0);
   await settle(run.page);
   // Typing replaces the selected match.
   await run.page.keyboard.type("walked");
@@ -223,7 +223,7 @@ test("Match case finds only the same capitals", async () => {
   await expect(count(run.page)).toHaveText("1 of 3");
   await run.page.getByRole("checkbox", { name: "Match case" }).check();
   await expect(count(run.page)).toHaveText("1 of 1");
-  await expect(run.page.locator(`${EDITOR} .find-match.current`)).toHaveText("Cat");
+  await expect.poll(() => findMarks(run.page).then((m) => m.current)).toEqual(["Cat"]);
   await run.app.close();
 });
 
@@ -263,6 +263,38 @@ test("selected words fill the find box when the bar opens", async () => {
   await run.app.close();
 });
 
+test("a run of typing in the find box is one Undo step, however slowly it's typed, in both views (roadmap Batch 30)", async () => {
+  // Each letter redraws the matches' highlights and the count. Redrawing them used to take parts of the page
+  // out and put new ones in, and taking anything out of the page ends the find box's run of typing.
+  for (const view of ["Formatted", "Markdown"] as const) {
+    const run = await openText(DOC);
+    const { page } = run;
+    const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    if (view === "Markdown") {
+      await page.getByRole("button", { name: "Markdown" }).click();
+      const source = page.getByRole("textbox", { name: "Markdown text" });
+      await source.click();
+      await source.press("Meta+ArrowUp");
+    } else await cursorAtEnd(page, "Pets", "h1");
+    await settle(page);
+    await page.keyboard.press("Meta+F");
+    await expect(findField(page)).toBeFocused();
+    // A letter at a time, with the page's redraw after each one done before the next (as when a person types).
+    // "c" to "cat" finds three, "cats" one: the highlights come and go as well as move.
+    for (const letter of "cats") {
+      await page.keyboard.type(letter);
+      await frames();
+    }
+    await expect(findField(page)).toHaveValue("cats");
+    await expect(count(page), view).toHaveText("1 of 1");
+    if (view === "Markdown") await expect(page.locator(".find-marks mark.find-match"), view).toHaveText(["Cats"]);
+    else await expect.poll(() => findMarks(page), view).toEqual({ all: ["Cats"], current: ["Cats"] });
+    await page.keyboard.press("Meta+z");
+    await expect(findField(page), view).toHaveValue("");
+    await run.app.close();
+  }
+});
+
 test("the count follows edits made while the bar is open", async () => {
   const run = await openText(DOC);
   await cursorAtEnd(run.page, "The cat sat");
@@ -285,7 +317,7 @@ test("find and replace work in the Markdown view too", async () => {
   await settle(run.page);
   await find(run.page, "cat");
   await expect(count(run.page)).toHaveText("1 of 3");
-  await expect(run.page.locator(".find-marks mark")).toHaveCount(3);
+  await expect(run.page.locator(".find-marks mark.find-match")).toHaveCount(3);
   await expect(run.page.locator(".find-marks mark.current")).toHaveText("cat");
   await run.page.keyboard.press("Enter");
   await expect(count(run.page)).toHaveText("2 of 3");
@@ -329,7 +361,7 @@ test("find is quick in a 30,000-word document", async () => {
   await expect(count(run.page)).toHaveText("6 of 3,000"); // the first match after the cursor, at the end of paragraph 1
   expect(took).toBeLessThan(1000);
   // With this many matches only the current one is highlighted, to keep scrolling smooth.
-  await expect(run.page.locator(`${EDITOR} .find-match`)).toHaveCount(1);
+  await expect.poll(() => findMarks(run.page).then((m) => m.all.length)).toBe(1);
   await run.page.keyboard.press("Enter");
   await expect(count(run.page)).toHaveText("7 of 3,000");
   await run.app.close();
@@ -378,7 +410,7 @@ test("Find searches the earlier version on screen, read-only: Replace and Replac
   // The count and the highlights are for the version on screen: one "budget", not the current three.
   await expect(count(run.page)).toHaveText("1 of 1");
   await expect.poll(() => versionHighlights(run.page)).toEqual({ others: [], current: ["budget"] });
-  await expect(run.page.locator(`${EDITOR} .find-match`)).toHaveCount(0);
+  await expect.poll(() => findMarks(run.page).then((m) => m.all.length)).toBe(0);
 
   // Nothing on screen can be changed, and nothing hidden is.
   await run.page.getByRole("textbox", { name: "Replace with" }).fill("cost");

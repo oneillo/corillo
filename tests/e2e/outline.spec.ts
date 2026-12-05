@@ -159,7 +159,7 @@ test("each heading counts its section's open comments; a dot marks the sections 
   }
 });
 
-// Roadmap Batch 9, item 9 (Orlando, 2026-11-12: "I don't think outline needs a "mark this section done" button. I'll
+// Roadmap Batch 9, item 9 (the owner, 2026-11-12: "I don't think outline needs a "mark this section done" button. I'll
 // never do that."): beside each heading, its open comments and the dot, and nothing to tick.
 test("beside each heading there's no Done box, only its open comments' count and the dot; the keyboard goes from heading to heading", async () => {
   const run = await openText(DOC, { name: "plan.md" });
@@ -243,7 +243,7 @@ test("Done ticks an earlier Corillo kept are ignored and cleaned up: no tick sho
   }
 });
 
-// Roadmap Batch 9, item 10 (Orlando, 2026-11-12: "I also couldn't find a button in the UI to get the outline to show
+// Roadmap Batch 9, item 10 (the owner, 2026-11-12: "I also couldn't find a button in the UI to get the outline to show
 // up. Is there one?", then "Yes to the button."): at the toolbar's left end, over where the outline opens.
 test("the Outline button at the toolbar's left end shows and hides the outline, looks pressed while it's on, and always agrees with View > Show Outline", async () => {
   const run = await openText(DOC, { name: "plan.md" });

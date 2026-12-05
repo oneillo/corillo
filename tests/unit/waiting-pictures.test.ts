@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { DocumentStore } from "../../src/main/store";
-import { WaitingPictures, type WaitingRecords } from "../../src/main/waiting-pictures";
+import { setUpWaitingPictures, WaitingPictures, type WaitingRecords } from "../../src/main/waiting-pictures";
 import { isWebAddress } from "../../src/core/web-pictures";
 
 const made: string[] = [];
@@ -247,5 +247,213 @@ describe("a damaged list of waiting pictures", () => {
   it("the control: a document whose settings were never written has no mark", () => {
     const { store, id } = setUp();
     expect(store.everyWebPictureWaits(id)).toBeNull();
+  });
+});
+
+// The review of Batch 21, S21-50 and S21-51: one home for "web pictures wait"
+// in the app, which owns the list, the window's two channels that change it,
+// and the one message that tells the tabs, in one shape.
+describe("the one home of the waiting pictures", () => {
+  const CHART = "https://a.test/chart.png?q=41500";
+
+  function home(records: WaitingRecords & { idFor(filePath: string): string }) {
+    const sent: unknown[][] = [];
+    const channels = new Map<string, (sender: unknown, ...args: unknown[]) => unknown>();
+    const window = { name: "the document window" };
+    const docs = new Map([
+      ["tab-1", { id: "tab-1", storeId: "doc", filePath: "/plan.md", diskText: "# Plan\n" }],
+      ["tab-2", { id: "tab-2", storeId: "other", filePath: "/other.md", diskText: "# Other\n" }],
+    ]);
+    const pictures = setUpWaitingPictures({
+      docs,
+      records,
+      drawable: () => null,
+      send: (...args) => sent.push(args),
+      handle: (channel, answer) => channels.set(channel, answer),
+      fromWindow: (sender) => sender === window,
+    });
+    return { pictures, sent, channels, window };
+  }
+
+  const listed = () => {
+    const lists: Record<string, string[]> = {};
+    const records = {
+      waitingPictures: (id: string) => lists[id] ?? [],
+      changeWaitingPictures: (id: string, change: { wait?: string[]; shown?: string[] }) => {
+        lists[id] = [...new Set([...(lists[id] ?? []), ...(change.wait ?? [])])].filter((a) => !change.shown?.includes(a));
+        return lists[id];
+      },
+      everyWebPictureWaits: () => null,
+      idFor: (filePath: string) => `id of ${filePath}`,
+    };
+    return { lists, records };
+  };
+
+  it("keeps a change and tells every tab of that document, and only those, in one shape", () => {
+    const { lists, records } = listed();
+    const { pictures, sent } = home(records);
+    pictures.picturesWait("doc", { wait: [CHART] });
+    expect(lists.doc).toEqual([CHART]);
+    expect(sent).toEqual([["pictures:waiting", "tab-1", { wait: [CHART], shown: [], every: null }]]);
+    expect(pictures.waiting.blocks(CHART)).toBe(true);
+  });
+
+  it("tells the tabs even when keeping the change throws, then throws on", () => {
+    const { records } = listed();
+    const { pictures, sent } = home(records);
+    pictures.waiting.change = () => {
+      throw new Error("the list couldn't be changed");
+    };
+    expect(() => pictures.picturesWait("doc", { wait: [CHART] })).toThrow("the list couldn't be changed");
+    expect(sent).toEqual([["pictures:waiting", "tab-1", { wait: [CHART], shown: [], every: null }]]);
+  });
+
+  it("leaves `every` out when whether every web picture waits can't be read, so the tabs keep what they have", () => {
+    const { records } = listed();
+    const { pictures, sent } = home({
+      ...records,
+      everyWebPictureWaits: () => {
+        throw new Error("EIO");
+      },
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      pictures.picturesWait("doc", { wait: [CHART] });
+    } finally {
+      error.mockRestore();
+    }
+    expect(sent).toEqual([["pictures:waiting", "tab-1", { wait: [CHART], shown: [] }]]);
+  });
+
+  it("his click on a marker (pictures:show) takes the picture off the list, and the tabs are told", () => {
+    const { lists, records } = listed();
+    const { pictures, sent, channels, window } = home(records);
+    pictures.picturesWait("doc", { wait: [CHART] });
+    sent.length = 0;
+    channels.get("pictures:show")!(window, "tab-1", CHART);
+    expect(lists.doc).toEqual([]);
+    expect(sent).toEqual([["pictures:waiting", "tab-1", { wait: [], shown: [CHART], every: null }]]);
+    expect(pictures.waiting.blocks(CHART)).toBe(false);
+  });
+
+  it("a paste's waiting pictures (pictures:wait) are added only from the window open now, only to a document it has open, and only as addresses", () => {
+    const { lists, records } = listed();
+    const { sent, channels, window } = home(records);
+    const wait = channels.get("pictures:wait")!;
+    wait({ name: "another window" }, "tab-1", [CHART]);
+    wait(window, "no-such-tab", [CHART]);
+    wait(window, "tab-1", [CHART, 7]);
+    wait(window, "tab-1", "not a list");
+    expect(lists.doc).toBeUndefined();
+    expect(sent).toEqual([]);
+    wait(window, "tab-1", [CHART, "plan images/x.png"]);
+    expect(lists.doc).toEqual([CHART]);
+    expect(sent).toEqual([["pictures:waiting", "tab-1", { wait: [CHART], shown: [], every: null }]]);
+  });
+
+  // G21-1's guard: it fails closed.
+  it("from a page, an address goes only once the window said it's drawing it in an open document, where it doesn't wait", () => {
+    const { records } = listed();
+    const { pictures, channels, window } = home(records);
+    const draw = channels.get("pictures:draw")!;
+    const MINE = "https://a.test/mine.png?q=41500";
+    expect(pictures.mayLoad(MINE, true)).toBe(false); // nobody drew it: a spelling no scan read
+    draw({ name: "another window" }, "tab-1", [MINE]);
+    draw(window, "no-such-tab", [MINE]);
+    expect(pictures.mayLoad(MINE, true)).toBe(false);
+    draw(window, "tab-1", [MINE]);
+    expect(pictures.mayLoad(MINE, true)).toBe(true);
+    expect(pictures.mayLoad("https://A.test/mine.png?q=41500#part", true)).toBe(true); // as the network asks for it
+    expect(pictures.mayLoad("https://a.test/mine.png?q=41500,more", true)).toBe(false); // longer than what was drawn
+  });
+
+  // The review of Batch 27, B27-1: the window counts as told only what the app took, so it asks again for the rest.
+  it("the app answers the window with the addresses it took, as the window wrote them; none for a tab it doesn't have or another window", () => {
+    const { records } = listed();
+    const { pictures, channels, window } = home(records);
+    const draw = channels.get("pictures:draw")!;
+    pictures.picturesWait("other", { wait: [CHART] }); // waits in the other open document
+    expect(draw(window, "tab-1", [CHART, "https://A.test/mine.png"])).toEqual(["https://A.test/mine.png"]);
+    expect(draw(window, "no-such-tab", ["https://a.test/mine.png"])).toEqual([]);
+    expect(draw({ name: "another window" }, "tab-1", ["https://a.test/mine.png"])).toEqual([]);
+    channels.get("pictures:show")!(window, "tab-2", CHART);
+    expect(draw(window, "tab-1", [CHART])).toEqual([CHART]);
+  });
+
+  it("an address that waits isn't let through by the window saying it's drawing it, until he shows it", () => {
+    const { records } = listed();
+    const { pictures, channels, window } = home(records);
+    pictures.picturesWait("doc", { wait: [CHART] });
+    channels.get("pictures:draw")!(window, "tab-1", [CHART]);
+    expect(pictures.mayLoad(CHART, true)).toBe(false);
+    // Drawn in another document where it doesn't wait: it still waits in this one, so it doesn't go.
+    channels.get("pictures:draw")!(window, "tab-2", [CHART]);
+    expect(pictures.mayLoad(CHART, true)).toBe(false);
+    channels.get("pictures:show")!(window, "tab-1", CHART);
+    expect(pictures.mayLoad(CHART, true)).toBe(true);
+  });
+
+  it("where every web picture waits but those he showed, a picture the window draws there doesn't go; one he showed does", () => {
+    const { records } = listed();
+    let every: string[] | null = ["https://a.test/shown.png"];
+    const { pictures, channels, window } = home({ ...records, everyWebPictureWaits: (id: string) => (id === "doc" ? every : null) });
+    channels.get("pictures:draw")!(window, "tab-1", ["https://a.test/new.png", "https://a.test/shown.png"]);
+    expect(pictures.mayLoad("https://a.test/new.png", true)).toBe(false);
+    expect(pictures.mayLoad("https://a.test/shown.png", true)).toBe(true);
+    every = null;
+    channels.get("pictures:draw")!(window, "tab-1", ["https://a.test/new.png"]);
+    expect(pictures.mayLoad("https://a.test/new.png", true)).toBe(true);
+  });
+
+  it("if whether every web picture waits can't be read, a picture the window draws doesn't go", () => {
+    const { records } = listed();
+    const { pictures, channels, window } = home({
+      ...records,
+      everyWebPictureWaits: () => {
+        throw new Error("EIO");
+      },
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      channels.get("pictures:draw")!(window, "tab-1", ["https://a.test/new.png"]);
+    } finally {
+      error.mockRestore();
+    }
+    expect(pictures.mayLoad("https://a.test/new.png", true)).toBe(false);
+  });
+
+  it("the app's own requests (his paste's pictures) go unless the address waits", () => {
+    const { records } = listed();
+    const { pictures } = home(records);
+    expect(pictures.mayLoad("https://a.test/pasted.png", false)).toBe(true);
+    pictures.picturesWait("doc", { wait: [CHART] });
+    expect(pictures.mayLoad(CHART, false)).toBe(false);
+  });
+
+  it("what a tab drew is let go when it closes", () => {
+    const { records } = listed();
+    const docs = new Map([["tab-1", { id: "tab-1", storeId: "doc", filePath: "/plan.md", diskText: "" }]]);
+    const channels = new Map<string, (sender: unknown, ...args: unknown[]) => unknown>();
+    const pictures = setUpWaitingPictures({
+      docs,
+      records,
+      drawable: () => null,
+      send: () => {},
+      handle: (channel, answer) => channels.set(channel, answer),
+      fromWindow: () => true,
+    });
+    channels.get("pictures:draw")!(null, "tab-1", ["https://a.test/mine.png"]);
+    expect(pictures.drawnHeld()).toBe(1);
+    docs.delete("tab-1");
+    expect(pictures.mayLoad("https://a.test/mine.png", true)).toBe(false);
+    expect(pictures.drawnHeld()).toBe(0);
+  });
+
+  it("an export of a document no tab has open reads its list by its records", () => {
+    const { lists, records } = listed();
+    const { pictures } = home(records);
+    lists["id of /elsewhere.md"] = [CHART];
+    expect(pictures.waitingAt("/elsewhere.md", `![c](${CHART})\n`)).toEqual([CHART]);
+    expect(pictures.atOpen({ id: "tab-1", storeId: "doc", filePath: "/plan.md", diskText: "# Plan\n" })).toEqual({ waitingPictures: [], everyWebPictureWaits: null });
   });
 });

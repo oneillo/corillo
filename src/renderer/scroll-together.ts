@@ -1,5 +1,5 @@
 // In the Markdown view, the text and its preview move together (roadmap
-// Batch 6, item 4; Orlando, 2026-11-10: "If I move the markdown pane around,
+// Batch 6, item 4; the owner, 2026-11-10: "If I move the markdown pane around,
 // the preview should follow it." and "the text on the two sides should match
 // as much as possible so that as you make markdown changes you can see the
 // changes in the preview pane").
@@ -280,12 +280,38 @@ class TextRows {
     const line = this.lines[row];
     const column = clamp(offset - this.starts[row], 0, line.length);
     if (column === 0) return el.offsetTop;
-    const marker = document.createElement("span");
-    marker.textContent = "\u200B";
-    el.replaceChildren(line.slice(0, column), marker, line.slice(column));
-    const top = marker.offsetTop;
-    el.textContent = line;
+    const { before, mark, after } = this.opened(el, line);
+    before.data = line.slice(0, column);
+    after.data = line.slice(column);
+    mark.data = "\u200B";
+    const top = (mark.parentNode as HTMLElement).offsetTop;
+    mark.data = "";
     return top;
+  }
+
+  /**
+   * A row as its words before a mark, the mark, and its words after, for
+   * caretTop to measure at. The row stays that way, the mark empty, so it
+   * lays out as its words alone: putting the words back as one would take
+   * the parts out of the page, and taking anything out of the page ends the
+   * run of typing in whatever box has the keyboard (the find box, as Find
+   * moves the text's selection: each letter an Undo step of its own; roadmap
+   * Batch 30). Writing the row's words again (sync) makes it one again.
+   */
+  private opened(el: HTMLElement, line: string): { before: Text; mark: Text; after: Text } {
+    const [before, span, after] = el.childNodes;
+    if (el.childNodes.length === 3 && before instanceof Text && after instanceof Text && span instanceof HTMLSpanElement && span.firstChild instanceof Text) {
+      return { before, mark: span.firstChild, after };
+    }
+    const words = el.childNodes.length === 1 && el.firstChild instanceof Text ? el.firstChild : null;
+    const start = words ?? new Text(line);
+    if (!words) el.replaceChildren(start);
+    const marker = document.createElement("span");
+    const mark = new Text("");
+    marker.append(mark);
+    const rest = new Text("");
+    el.append(marker, rest);
+    return { before: start, mark, after: rest };
   }
 
   /** A scroll bar takes room from the text, so the copy leaves the same room. */

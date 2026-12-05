@@ -1,4 +1,4 @@
-// How big a picture is in a Word document, and so on the page (Orlando,
+// How big a picture is in a Word document, and so on the page (the owner,
 // 2026-11-09): never bigger than its own size, and made smaller, keeping its
 // shape, to fit the width of the page's text and half its height.
 //
