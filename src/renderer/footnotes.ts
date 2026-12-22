@@ -9,9 +9,9 @@
 //
 // Deleting a note's last marker takes the note away too, as in Word (one Undo
 // brings both back). A marker cut keeps its note, so pasting it brings it back.
-import { Plugin, PluginKey, TextSelection, type Command, type EditorState, type Transaction } from "prosemirror-state";
+import { NodeSelection, Plugin, PluginKey, TextSelection, type Command, type EditorState, type Transaction } from "prosemirror-state";
 import { isHistoryTransaction } from "prosemirror-history";
-import { Decoration, DecorationSet } from "prosemirror-view";
+import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 import type { Node, Slice } from "prosemirror-model";
 import { schema } from "../core/schema";
 import { changedRanges } from "./changed-ranges";
@@ -116,6 +116,67 @@ function findNote(doc: Node, label: string): number {
   return found;
 }
 
+/** The end of a note's words, where going to the note puts the cursor; null with no note. */
+function noteEnd(doc: Node, label: string): number | null {
+  const at = findNote(doc, label);
+  return at < 0 ? null : at + doc.nodeAt(at)!.nodeSize - 1;
+}
+
+/** Just after the number in the text that numbers a note (its first); null with none left. */
+function afterNumber(doc: Node, label: string): number | null {
+  let found: number | null = null;
+  doc.descendants((node, pos) => {
+    if (found !== null) return false;
+    if (node.type === n.footnote_ref && node.attrs.label === label) found = pos + node.nodeSize;
+    return true;
+  });
+  return found;
+}
+
+/**
+ * Whether a click in a note was on its number, shown in the margin before
+ * its first line: left of where its words start, and no lower than that line.
+ */
+function onNotesNumber(view: EditorView, notePos: number, event: MouseEvent): boolean {
+  const start = view.coordsAtPos(notePos + 1, 1);
+  return event.clientX < start.left && event.clientY <= start.bottom;
+}
+
+/** The footnote number the selection is on: selected, or the cursor just before or after it. */
+function numberAtCursor(state: EditorState): Node | null {
+  const sel = state.selection;
+  if (sel instanceof NodeSelection) return sel.node.type === n.footnote_ref ? sel.node : null;
+  if (!sel.empty) return null;
+  for (const node of [sel.$from.nodeBefore, sel.$from.nodeAfter]) if (node?.type === n.footnote_ref) return node;
+  return null;
+}
+
+/**
+ * Go to Note, Go Back to Text (F31-19): from a footnote's number in the text
+ * to the end of its note, and from anywhere in a note back to just after its
+ * number, so the same key goes there and back. Greyed out elsewhere.
+ */
+export const goBetweenNoteAndNumber: Command = (state, dispatch) => {
+  const parent = state.selection.$from.parent;
+  const inNote = parent.type === n.footnote_def && state.selection.$to.parent === parent;
+  const number = inNote ? null : numberAtCursor(state);
+  if (!inNote && !number) return false;
+  const label: string = inNote ? parent.attrs.label : number!.attrs.label;
+  if (!dispatch) {
+    // Kept cheap for the menus: the numbering already knows which notes have a number.
+    const order = footnoteNumbering.getState(state)?.order;
+    if (inNote && order !== undefined) return order.split("\n").includes(label);
+    return (inNote ? afterNumber(state.doc, label) : noteEnd(state.doc, label)) !== null;
+  }
+  const target = inNote ? afterNumber(state.doc, label) : noteEnd(state.doc, label);
+  if (target === null) return false;
+  dispatch(state.tr.setSelection(TextSelection.create(state.doc, target)).scrollIntoView());
+  return true;
+};
+
+/** Whether the cursor is in a note, so the menu item reads Go Back to Text. */
+export const inFootnote = (state: EditorState) => state.selection.$from.parent.type === n.footnote_def;
+
 /**
  * Whether these edits are the person deleting in the formatted view: not a
  * cut (the marker may be pasted back), not Undo or Redo (which bring back or
@@ -171,23 +232,30 @@ export function footnotePlugin(): Plugin<NotesState> {
       decorations(state) {
         return this.getState(state)?.decorations;
       },
-      // Clicking a footnote number jumps to its note.
-      handleClickOn(view, _pos, node) {
-        if (node.type !== n.footnote_ref) return false;
-        const at = findNote(view.state.doc, node.attrs.label);
-        if (at < 0) return false;
-        const end = at + view.state.doc.nodeAt(at)!.nodeSize - 1;
-        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end)).scrollIntoView());
+      // Clicking a footnote's number in the text goes to its note; clicking
+      // the number in front of a note goes back to it in the text (F31-19).
+      handleClickOn(view, _pos, node, nodePos, event, direct) {
+        let target: number | null = null;
+        if (node.type === n.footnote_ref) target = noteEnd(view.state.doc, node.attrs.label);
+        else if (node.type === n.footnote_def && direct && onNotesNumber(view, nodePos, event)) target = afterNumber(view.state.doc, node.attrs.label);
+        if (target === null) return false;
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, target)).scrollIntoView());
         return true;
       },
     },
   });
 }
 
+/**
+ * Insert > Footnote: the number goes at the cursor, or with words selected
+ * just after them, and the words stay, as in Word (roadmap Batch 31, F31-3).
+ * A selected block (a table, a diagram) has no place in the text for a
+ * number, so it's refused there; the menu item greys out.
+ */
 export const insertFootnote: Command = (state: EditorState, dispatch) => {
-  const { $from } = state.selection;
-  if (!$from.parent.inlineContent || $from.parent.type.spec.code || $from.parent.type === n.footnote_def) return false;
-  if (!$from.parent.canReplaceWith($from.index(), $from.indexAfter(), n.footnote_ref)) return false;
+  const { $to } = state.selection;
+  if (!$to.parent.inlineContent || $to.parent.type.spec.code || $to.parent.type === n.footnote_def) return false;
+  if (!$to.parent.canReplaceWith($to.index(), $to.index(), n.footnote_ref)) return false;
   if (!dispatch) return true;
   const used = new Set<string>();
   let lastNoteEnd = -1;
@@ -199,7 +267,7 @@ export const insertFootnote: Command = (state: EditorState, dispatch) => {
   let i = 1;
   while (used.has(String(i))) i++;
   const label = String(i);
-  const tr = state.tr.replaceSelectionWith(n.footnote_ref.create({ label }), false);
+  const tr = state.tr.insert($to.pos, n.footnote_ref.create({ label }));
   const notePos = lastNoteEnd >= 0 ? tr.mapping.map(lastNoteEnd) : tr.doc.content.size;
   tr.insert(notePos, n.footnote_def.create({ label }));
   tr.setSelection(TextSelection.create(tr.doc, notePos + 1));

@@ -51,8 +51,17 @@ const card = (page: Page, text: string) => page.locator(`${PANEL} .comment-card:
 const highlights = (page: Page) => page.locator(`${EDITOR} .comment-range`).allTextContents();
 const markdownBox = (page: Page) => page.getByRole("textbox", { name: "Markdown text" });
 const raw = (page: Page) => page.locator(`${EDITOR} pre.raw-block`);
-const litCell = (page: Page) => page.locator(`${EDITOR} .md-table-cell`).allTextContents();
-const litRow = (page: Page) => page.locator(`${EDITOR} .md-table-row`).allTextContents();
+/** The words lit in the formatted view's page with the browser's highlight of this name (roadmap Batch 31, R30-1). */
+const litWords = (page: Page, name: string) =>
+  page.evaluate(
+    ([editor, which]) => {
+      const root = document.querySelector(`${editor} .ProseMirror`);
+      return [...(CSS.highlights.get(which) ?? [])].filter((r) => root?.contains(r.startContainer)).map((r) => (r as Range).toString());
+    },
+    [EDITOR, name] as const,
+  );
+const litCell = (page: Page) => litWords(page, "md-table-cell");
+const litRow = (page: Page) => litWords(page, "md-table-row");
 const textLitCell = (page: Page) => page.locator(".doc:not([hidden]) .cell-marks:not([hidden]) .md-table-cell").allTextContents();
 
 /** Select text, choose Comment, write the comment and post it. */

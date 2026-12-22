@@ -97,9 +97,45 @@ export function currentStyle(state: EditorState): string {
   return "";
 }
 
+/**
+ * Whether the selection touches a footnote's note. The file holds a note only
+ * as a plain paragraph of its own ("[^1]: A note."): made a quote, a list
+ * item or a heading, it reads back as Markdown text and its number has no note.
+ * So Quote, the lists and the styles are refused there, as in a table's cell
+ * (roadmap Batch 31, F31-7).
+ */
+export function touchesNote(state: EditorState): boolean {
+  const { from, to, $from } = state.selection;
+  if ($from.parent.type === n.footnote_def) return true;
+  let found = false;
+  state.doc.nodesBetween(from, to, (node) => {
+    if (node.type === n.footnote_def) found = true;
+    return !found && !node.isTextblock;
+  });
+  return found;
+}
+
+/**
+ * A paragraph style. On a code block (a diagram's code too), each line becomes
+ * a paragraph of its own first, as pressing Code block off does, so the lines
+ * don't run into one (roadmap Batch 31, F31-8); then the style goes on the
+ * lines the selection is in.
+ */
 export function setStyle(style: string): Command {
-  const change = style === "paragraph" ? setBlockType(n.paragraph) : setBlockType(n.heading, { level: Number(style.slice(1)) });
-  return (state, dispatch) => !touchesSource(state) && change(state, dispatch && ((tr) => dispatch(tasksPlainFirst(tr, state))));
+  const type = style === "paragraph" ? n.paragraph : n.heading;
+  const attrs = style === "paragraph" ? null : { level: Number(style.slice(1)) };
+  const change = setBlockType(type, attrs ?? undefined);
+  return (state, dispatch) => {
+    if (touchesSource(state) || touchesNote(state)) return false;
+    const code = blocksTouched(state, (node) => node.type === n.code_block);
+    if (!code.length) return change(state, dispatch && ((tr) => dispatch(tasksPlainFirst(tr, state))));
+    if (!dispatch) return true;
+    const tr = state.tr;
+    for (let i = code.length - 1; i >= 0; i--) codeToParagraphs(tr, code[i].pos, code[i].node);
+    tr.setBlockType(tr.selection.from, tr.selection.to, type, attrs);
+    dispatch(tasksPlainFirst(tr, state).scrollIntoView());
+    return true;
+  };
 }
 
 /**
@@ -137,9 +173,15 @@ export function listActive(state: EditorState, type: NodeType): boolean {
   return ancestor(state, isList)?.node.type === type;
 }
 
-/** Bulleted or numbered list: on, off, or switch from the other kind. */
+/**
+ * Bulleted or numbered list: on, off, or switch from the other kind. A task
+ * list made numbered loses its boxes, as a task made a heading does
+ * (tasksPlainFirst): Markdown has no numbered task, and "1. [ ] Call Ana"
+ * reads back as Markdown text (roadmap Batch 31, F31-6). Undo brings them back.
+ */
 export function toggleList(type: NodeType): Command {
   return (state, dispatch) => {
+    if (touchesNote(state)) return false;
     const found = ancestor(state, isList);
     if (!found) return !touchesSource(state) && wrapInList(type)(state, dispatch);
     if (found.node.type === type) return liftListItem(n.list_item)(state, dispatch);
@@ -148,7 +190,14 @@ export function toggleList(type: NodeType): Command {
         type === n.ordered_list
           ? { order: 1, delim: ".", tight: found.node.attrs.tight }
           : { bullet: "-", tight: found.node.attrs.tight };
-      dispatch(state.tr.setNodeMarkup(state.selection.$from.before(found.depth), type, attrs));
+      const at = state.selection.$from.before(found.depth);
+      const tr = state.tr.setNodeMarkup(at, type, attrs);
+      if (type === n.ordered_list) {
+        found.node.forEach((item, offset) => {
+          if (item.attrs.checked !== null) tr.setNodeMarkup(at + 1 + offset, undefined, { ...item.attrs, checked: null });
+        });
+      }
+      dispatch(tr);
     }
     return true;
   };
@@ -218,7 +267,9 @@ export function quoteActive(state: EditorState): boolean {
 }
 
 export const toggleQuote: Command = (state, dispatch) =>
-  quoteActive(state)
+  touchesNote(state)
+    ? false
+    : quoteActive(state)
     ? lift(state, dispatch)
     : !touchesSource(state) && wrapIn(n.blockquote)(state, dispatch && ((tr) => dispatch(tasksPlainFirst(tr, state))));
 

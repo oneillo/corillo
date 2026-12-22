@@ -295,6 +295,79 @@ test("a run of typing in the find box is one Undo step, however slowly it's type
   }
 });
 
+test("a run of typing in the find box stays one Undo step while the current match moves into, across and out of a table written as Markdown, in both views (roadmap Batch 31, R30-1)", async () => {
+  // The table's cell and row are lit where the cursor is (table-highlight.ts), and Find moves the cursor to the
+  // current match: "c" and "ca" find "cab" in the table, "cat" the next row's "Cat", "cats" the words after it.
+  // (Its <sup> keeps the table as Markdown text in the formatted view too.)
+  const doc = "# Pets\n\nThe dog.\n\n| Pet | Note |\n|---|---|\n| Dog | a cab<sup>1</sup> |\n| Cat | naps |\n\nCats nap.\n";
+  for (const view of ["Markdown", "Formatted"] as const) {
+    const run = await openText(doc);
+    const { page } = run;
+    const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    if (view === "Markdown") {
+      await page.getByRole("button", { name: "Markdown" }).click();
+      const source = page.getByRole("textbox", { name: "Markdown text" });
+      await source.click();
+      await source.press("Meta+ArrowUp");
+    } else await cursorAtEnd(page, "Pets", "h1");
+    await settle(page);
+    await page.keyboard.press("Meta+F");
+    await expect(findField(page)).toBeFocused();
+    const lit: string[] = [];
+    for (const letter of "cats") {
+      await page.keyboard.type(letter);
+      await frames();
+      await page.waitForTimeout(350); // the search runs again a moment after typing stops
+      await frames();
+      lit.push(
+        await page.evaluate(() => {
+          // The Markdown view's layer behind the text, or the formatted view's highlight.
+          const layer = document.querySelector(".doc:not([hidden]) .cell-marks:not([hidden]) .md-table-cell");
+          if (layer) return layer.textContent;
+          const root = document.querySelector(".doc:not([hidden]) .ProseMirror");
+          return [...(CSS.highlights.get("md-table-cell") ?? [])].filter((r) => root?.contains(r.startContainer)).map((r) => (r as Range).toString()).join("|");
+        }),
+      );
+    }
+    await expect(findField(page)).toHaveValue("cats");
+    await expect(count(page), view).toHaveText("1 of 1");
+    await page.keyboard.press("Meta+z");
+    await expect(findField(page), view).toHaveValue("");
+    // The current match did go into the table, across it and out (so the test tests something).
+    expect(lit, view).toEqual([" a cab<sup>1</sup> ", " a cab<sup>1</sup> ", " Cat ", ""]);
+    await run.app.close();
+  }
+});
+
+test("a run of typing in the find box stays one Undo step while the toolbar's style menu names a code block, a diagram and a small heading in turn (roadmap Batch 31, R30-3)", async () => {
+  // Find moves the selection to the current match, and the style menu names what it's in. A code block, a diagram
+  // and a Heading 5 aren't choices the menu lists: each has a hidden choice of its own, made up front, because
+  // changing one choice's words ended the find box's run of typing (roadmap Batch 30). "c" finds "code", "ca" the
+  // diagram's "cab", "cat" the small heading's "cat", "cats" the paragraph's "Cats".
+  const doc = "# Pets\n\n```\ncode\n```\n\n```mermaid\ngraph TD; cab-->x\n```\n\n##### The cat\n\nCats nap.\n";
+  const run = await openText(doc);
+  const { page } = run;
+  const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await cursorAtEnd(page, "Pets", "h1");
+  await settle(page);
+  await page.keyboard.press("Meta+F");
+  await expect(findField(page)).toBeFocused();
+  const named: string[] = [];
+  for (const letter of "cats") {
+    await page.keyboard.type(letter);
+    await frames();
+    await page.waitForTimeout(350); // the search runs again a moment after typing stops
+    await frames();
+    named.push(await page.locator("#toolbar .style-select").evaluate((s: HTMLSelectElement) => s.selectedOptions[0]?.textContent ?? ""));
+  }
+  await expect(findField(page)).toHaveValue("cats");
+  await page.keyboard.press("Meta+z");
+  await expect(findField(page)).toHaveValue("");
+  // The menu did name each in turn (so the test tests something).
+  expect(named).toEqual(["Code block", "Diagram", "Heading 5", "Normal text"]);
+  await run.app.close();
+});
+
 test("the count follows edits made while the bar is open", async () => {
   const run = await openText(DOC);
   await cursorAtEnd(run.page, "The cat sat");

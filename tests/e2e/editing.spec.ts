@@ -81,6 +81,7 @@ test("lists of the same kind that come to touch are one list on the page straigh
   await expectFile(run, "- one\n- two\n\nBetween.\n\n- three\n- four\n- And.\n\n* five\n\n1. six\n2. Then.\n3. seven\n");
   // The cursor is where it was: typing goes on in the same words.
   await page.keyboard.press("ArrowRight");
+  await settle(page); // the editor reads the moved cursor a moment after the key
   await page.keyboard.type(" Now");
   await expectFile(run, "- one\n- two\n\nBetween.\n\n- three\n- four\n- And.\n\n* five\n\n1. six\n2. Then. Now\n3. seven\n");
   await run.app.close();
@@ -687,6 +688,104 @@ test("clicking a footnote number goes to its note", async () => {
   const run = await openText("Claim.[^a]\n\n" + "Filler paragraph.\n\n".repeat(40) + "[^a]: The note.\n");
   await run.page.locator(".ProseMirror sup.footnote-ref").click();
   await expect(run.page.locator(".ProseMirror .footnote-def")).toBeInViewport();
+  await run.app.close();
+});
+
+test("Numbered list on a task list takes the boxes off, so the file reads back as a list (F31-6)", async () => {
+  const run = await openText("- [ ] Call Ana\n- [x] Book the room\n");
+  await cursorAtEnd(run.page, "Call Ana", "li");
+  await run.page.getByRole("button", { name: "Numbered list" }).click();
+  await expectFile(run, "1. Call Ana\n2. Book the room\n");
+  await expect(run.page.locator(".ProseMirror ol > li")).toHaveCount(2);
+  await expect(run.page.locator(".ProseMirror li.task")).toHaveCount(0);
+  await run.app.close();
+});
+
+test("Quote, the lists and the styles are greyed out in a footnote's note (F31-7)", async () => {
+  const run = await openText("Sales grew last year.[^1]\n\n[^1]: From the annual report.\n");
+  const button = (name: string) => run.page.getByRole("button", { name, exact: true });
+  const style = run.page.getByRole("combobox", { name: "Paragraph style" });
+  await cursorAtEnd(run.page, "From the annual report.", "div.footnote-def");
+  for (const name of ["Quote", "Bulleted list", "Numbered list"]) await expect(button(name)).toBeDisabled();
+  await expect(style).toBeDisabled();
+  // In the text they work as ever.
+  await cursorAtEnd(run.page, "Sales grew");
+  for (const name of ["Quote", "Bulleted list", "Numbered list"]) await expect(button(name)).toBeEnabled();
+  await expect(style).toBeEnabled();
+  await run.app.close();
+});
+
+test("typing # , > or ``` at the start of a footnote's note keeps it a note (R31-6)", async () => {
+  const run = await openText("Sales grew last year.[^1]\n\n[^1]: From the annual report.\n");
+  const note = run.page.locator(".ProseMirror .footnote-def");
+  for (const typed of ["# ", "> ", "```"]) {
+    await cursorAtEnd(run.page, "From the annual report.", "div.footnote-def");
+    await run.page.keyboard.press("Meta+ArrowLeft"); // the start of the note's words
+    await run.page.keyboard.type(typed);
+    await settle(run.page);
+    await expect(note, typed).toHaveCount(1);
+    await expect(note, typed).toContainText(`${typed}From the annual report.`);
+    await expect(run.page.locator(".ProseMirror :is(h1, h2, h3, h4, blockquote, pre)"), typed).toHaveCount(0);
+    for (let i = 0; i < typed.length; i++) await run.page.keyboard.press("Backspace");
+    await expectFile(run, "Sales grew last year.[^1]\n\n[^1]: From the annual report.\n");
+  }
+  // In the text they work as ever.
+  await cursorAtEnd(run.page, "Sales grew last year.");
+  await run.page.keyboard.press("Meta+ArrowLeft");
+  await run.page.keyboard.type("# ");
+  await expect(run.page.locator(".ProseMirror h1")).toHaveCount(1);
+  await run.app.close();
+});
+
+test("Normal text chosen in a code block keeps each line as a paragraph (F31-8)", async () => {
+  const run = await openText("```\nfirst line\nsecond line\nthird line\n```\n");
+  await cursorAtEnd(run.page, "third line", "pre");
+  await run.page.getByRole("combobox", { name: "Paragraph style" }).selectOption({ label: "Normal text" });
+  await expectFile(run, "first line\n\nsecond line\n\nthird line\n");
+  await run.app.close();
+});
+
+test("Insert > Footnote with words selected keeps them, with the number just after (F31-3)", async () => {
+  const run = await openText("Sales grew 12 percent last year.\n");
+  await selectText(run.page, "12 percent");
+  await clickMenu(run.app, "insert-footnote");
+  await run.page.keyboard.type("From the report.");
+  await expectFile(run, "Sales grew 12 percent[^1] last year.\n\n[^1]: From the report.\n");
+  await run.app.close();
+});
+
+test("the note's number goes back to the text, and Option-Command-N goes there and back (F31-19)", async () => {
+  const run = await openText("Claim.[^a] More.\n\n" + "Filler paragraph.\n\n".repeat(40) + "[^a]: The note.\n");
+  const label = () => run.app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("footnote-go")?.label);
+  const enabled = () => run.app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("footnote-go")?.enabled);
+  const number = run.page.locator(".ProseMirror sup.footnote-ref");
+  const note = run.page.locator(".ProseMirror .footnote-def");
+  // Away from a number, it's greyed out.
+  await cursorAtEnd(run.page, "Filler paragraph.");
+  await expect.poll(enabled).toBe(false);
+  // A click on the note's words stays in the note.
+  await number.click();
+  await expect(note).toBeInViewport();
+  await expect.poll(label).toBe("Go Back to Text");
+  await note.click({ position: { x: 120, y: 10 } });
+  await settle(run.page);
+  await expect(number).not.toBeInViewport();
+  // A click on the number in front of the note goes back to just after the number in the text.
+  await note.click({ position: { x: 4, y: 10 } });
+  await expect(number).toBeInViewport();
+  await run.page.keyboard.type("1");
+  await expectFile(run, "Claim.[^a]1 More.\n\n" + "Filler paragraph.\n\n".repeat(40) + "[^a]: The note.\n");
+  // From the keyboard: to the note's end, and back.
+  await expect.poll(label).toBe("Go to Note");
+  await run.page.keyboard.press("ArrowLeft"); // just after the number
+  await expect.poll(enabled).toBe(true);
+  await run.page.keyboard.press("Meta+Alt+n");
+  await expect(note).toBeInViewport();
+  await run.page.keyboard.type(" Page 4.");
+  await run.page.keyboard.press("Meta+Alt+n");
+  await expect(number).toBeInViewport();
+  await run.page.keyboard.type("2");
+  await expectFile(run, "Claim.[^a]21 More.\n\n" + "Filler paragraph.\n\n".repeat(40) + "[^a]: The note. Page 4.\n");
   await run.app.close();
 });
 

@@ -163,6 +163,16 @@ export interface Session {
   settled: boolean;
   /** The text of each document as this agent last read it. */
   lastRead: Map<string, string>;
+  /**
+   * Long documents this agent was given only part of (their outline and start),
+   * with the lines it has read since, as [first, last] ranges. Later reads that
+   * give only what changed leave it; once every line is read it goes, and until
+   * then replace_document with text is refused (roadmap Batch 31, F31-1).
+   * `text` is the text the line numbers belong to: once the text changes, only
+   * the lines above the first change still count (R31-3). `mark`: a long line
+   * being read in parts, and how far it was read from its start (R31-5).
+   */
+  partRead: Map<string, { ranges: [number, number][]; text: string; mark?: { line: number; upto: number } }>;
   /** For each document, how many messages of each comment this agent has been shown. */
   seen: Map<string, Map<string, number>>;
   /** For each document, the comments this agent started there: the person's answers come back to it while it's on it (B3-R10). */

@@ -121,5 +121,8 @@ export function linesChanged(before: string, after: string): string {
   if (!hunks) return "most lines changed";
   const added = hunks.reduce((n, h) => n + h.added.length, 0);
   const removed = hunks.reduce((n, h) => n + h.removed.length, 0);
-  return added ? `${added} of ${total} lines new or changed` : `${plural(removed, "line")} removed`;
+  // Lines that went with nothing in their place: said too, so a replace that loses most of a document says so (F31-1).
+  const gone = hunks.reduce((n, h) => n + Math.max(0, h.removed.length - h.added.length), 0);
+  if (!added) return `${plural(removed, "line")} removed`;
+  return `${added} of ${total} lines new or changed${gone ? `, ${gone} removed` : ""}`;
 }

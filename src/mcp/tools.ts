@@ -203,7 +203,7 @@ export const TOOLS: ToolSpec[] = [
     name: "replace_document",
     title: "Replace the whole text",
     description:
-      "Replace the whole Markdown during your editing pass, for a big rewrite, or bring back an earlier version with from_version instead of text. It works only if you've read the latest version first, so nobody's changes are lost. For smaller changes use edit_document. Give comment_ids, the comments the rewrite answers.",
+      "Replace the whole Markdown during your editing pass, for a big rewrite, or bring back an earlier version with from_version instead of text. It works only if you've read all of the latest version first (a long document by from_line and to_line), so nobody's changes are lost. For smaller changes use edit_document. Give comment_ids, the comments the rewrite answers.",
     inputSchema: schema(
       {
         path: PATH,

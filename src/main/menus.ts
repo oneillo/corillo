@@ -173,6 +173,8 @@ function template(h: MenuHost): MenuItemConstructorOptions[] {
         w("insert-table", "Table", "insert-table"),
         w("insert-picture", "Picture…", "insert-picture"),
         w("insert-footnote", "Footnote", "insert-footnote"),
+        // From a footnote's number to its note and back ("Go Back to Text" in a note), F31-19.
+        w("footnote-go", "Go to Note", "footnote-go", { accelerator: "CmdOrCtrl+Alt+N" }),
         w("insert-line", "Horizontal Line", "insert-line"),
         separator,
         w("insert-link", "Link…", "insert-link", { accelerator: "CmdOrCtrl+K" }),

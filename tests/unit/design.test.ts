@@ -14,8 +14,13 @@ function tokens(block: string): Record<string, string> {
 }
 const lightBlock = /:root\s*\{([^}]*)\}/.exec(style)![1];
 const darkBlock = /@media \(prefers-color-scheme: dark\)\s*\{\s*:root[^{]*\{([^}]*)\}/.exec(style)![1];
+const contrastBlocks = /@media \(prefers-contrast: more\)[^{]*\{\s*:root[^{]*\{[^}]*\}\s*\}/g;
 const light = tokens(lightBlock);
 const dark = { ...light, ...tokens(darkBlock) };
+// Under Increase contrast (F31-14): in dark, both blocks apply, the dark one last (review of Batch 31, R31-2).
+const [moreBlock, moreDarkBlock] = (style.match(contrastBlocks) ?? []).map((b) => tokens(/:root[^{]*\{([^}]*)\}/.exec(b)![1]));
+const lightMore = { ...light, ...moreBlock };
+const darkMore = { ...dark, ...moreBlock, ...moreDarkBlock };
 
 function luminance(hex: string): number {
   const [r, g, b] = [1, 3, 5].map((i) => {
@@ -34,7 +39,7 @@ const SURFACES = ["chrome", "ground", "panel", "page", "hover", "raw"];
 // Obsidian's callouts hold ordinary text, comments, links and the rest.
 const CALLOUTS = ["callout-sky", "callout-mint", "callout-ochre", "callout-rose", "callout-lilac"];
 const TEXT_ON: [string, string[]][] = [
-  ["ink", [...SURFACES, "pressed", "accent-tint", "accent-line", "warn-tint", "comment-mark", "comment-mark-active", "find-tint", "find-current", "diff-added", "diff-removed-tint", "change-mark", ...CALLOUTS, "highlight-mark"]],
+  ["ink", [...SURFACES, "pressed", "accent-tint", "accent-fill", "warn-tint", "comment-mark", "comment-mark-active", "find-tint", "find-current", "diff-added", "diff-removed-tint", "change-mark", ...CALLOUTS, "highlight-mark"]],
   ["ink-soft", [...SURFACES, "accent-tint", "warn-tint", ...CALLOUTS]],
   ["warning-ink", CALLOUTS],
   ["accent-ink", CALLOUTS],
@@ -52,18 +57,34 @@ const TEXT_ON: [string, string[]][] = [
 describe("Colours", () => {
   it("are all tokens: no colour is written anywhere else in the style sheets", () => {
     for (const file of ["style.css", "about.css"]) {
-      const rules = css(file).replace(lightBlock, "").replace(darkBlock, "");
+      // Increase contrast's blocks only give existing tokens other values (checked below).
+      const rules = css(file).replace(lightBlock, "").replace(darkBlock, "").replace(contrastBlocks, "");
       // A colour inside a drawing written into the style sheet (%23 is #) counts too.
       expect(rules.match(/(#|%23)[0-9A-Fa-f]{3,8}\b|rgba?\(|hsla?\(/g), file).toBeNull();
     }
     expect(style).not.toMatch(/gradient\(/);
   });
 
+  it("under Increase contrast only give existing tokens other values", () => {
+    const blocks = style.match(contrastBlocks) ?? [];
+    expect(blocks.length).toBe(2);
+    for (const block of blocks) {
+      const inner = /:root[^{]*\{([^}]*)\}/.exec(block)![1];
+      expect(Object.keys(tokens(inner)).filter((name) => !(name in light))).toEqual([]);
+    }
+  });
+
   it("are the same tokens in light and dark", () => {
     expect(Object.keys(tokens(darkBlock)).sort()).toEqual(Object.keys(light).sort());
   });
 
-  for (const [mode, palette] of [["light", light], ["dark", dark]] as const) {
+  it("under text, use the accent's fill, never its line, which Increase contrast makes darker (R31-2)", () => {
+    // Selected text, a whole-document comment's chip, the lit table cell.
+    expect(style.match(/background(-color)?:\s*var\(--accent-line\)/g)).toBeNull();
+    expect(style.match(/background(-color)?:\s*var\(--accent-fill\)/g)?.length).toBeGreaterThanOrEqual(4);
+  });
+
+  for (const [mode, palette] of [["light", light], ["dark", dark], ["light, with Increase contrast,", lightMore], ["dark, with Increase contrast,", darkMore]] as const) {
     it(`keep text readable in ${mode} mode`, () => {
       const failures: string[] = [];
       for (const [text, backgrounds] of TEXT_ON) {

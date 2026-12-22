@@ -62,6 +62,24 @@ const linesCount = (n: number) => `${count(n)} ${n === 1 ? "line" : "lines"}`;
  * comes a part at a time, cut between words. `Label` starts a sentence.
  */
 export function someLines(label: string, text: string, from: number, to: number | undefined, Label = label, at = 1): string {
+  return someLinesRead(label, text, from, to, Label, at).text;
+}
+
+/**
+ * someLines, and which whole lines it gave from their start ([first, last]),
+ * or null for none. When the first line was given only in part (from a
+ * character past its start, or cut short), `line` says which characters
+ * (1-based, inclusive): reading a long line counts only when every part of it
+ * was given (review of Batch 31, R31-5).
+ */
+export function someLinesRead(
+  label: string,
+  text: string,
+  from: number,
+  to: number | undefined,
+  Label = label,
+  at = 1,
+): { text: string; read: [number, number] | null; line?: { n: number; at: number; upto: number; length: number } } {
   const lines = linesOf(text);
   if (from > lines.length) throw new AgentError(`${Label} has ${linesCount(lines.length)}, so there's no line ${from}.`);
   if (to !== undefined && to < from) throw new AgentError(`to_line is before from_line. Give a to_line of ${from} or more.`);
@@ -73,7 +91,11 @@ export function someLines(label: string, text: string, from: number, to: number 
   const total = `(it has ${linesCount(lines.length)})`;
   if (fit < rest.length) {
     const upto = at - 1 + fit;
-    return `Line ${from} of ${label}, characters ${count(at)} to ${count(upto)} of its ${count(line.length)} ${total}:\n\n${rest.slice(0, fit)}\n\nLine ${from} is too long to read at once: read on with from_line ${from} and from_character ${upto + 1}.`;
+    return {
+      text: `Line ${from} of ${label}, characters ${count(at)} to ${count(upto)} of its ${count(line.length)} ${total}:\n\n${rest.slice(0, fit)}\n\nLine ${from} is too long to read at once: read on with from_line ${from} and from_character ${upto + 1}.`,
+      read: null,
+      line: { n: from, at, upto, length: line.length },
+    };
   }
   const parts = [...lines];
   parts[from - 1] = rest;
@@ -83,7 +105,49 @@ export function someLines(label: string, text: string, from: number, to: number 
       ? `Line ${from} of ${label}, characters ${count(at)} to ${count(line.length)} of its ${count(line.length)}${last > from ? `, then lines ${from + 1} to ${last}` : ""}`
       : `Lines ${from} to ${last} of ${label}`;
   const shown = `${which} ${total}:\n\n${parts.slice(from - 1, last).join("\n")}`;
-  return last < end ? `${shown}\n\nStopped at line ${last} to keep this answer short: read on from line ${last + 1}.` : shown;
+  return {
+    text: last < end ? `${shown}\n\nStopped at line ${last} to keep this answer short: read on from line ${last + 1}.` : shown,
+    ...(at > 1 ? { read: last > from ? [from + 1, last] : null, line: { n: from, at, upto: line.length, length: line.length } } : { read: [from, last] }),
+  };
+}
+
+/**
+ * The lines read that still count in `now`: all of them while the text is the
+ * one they were read in; once it has changed, only those above its first
+ * changed line, as the lines below may have moved (review of Batch 31, R31-3).
+ */
+export function stillRead(part: { ranges: [number, number][]; text: string }, now: string): [number, number][] {
+  if (part.text === now) return part.ranges;
+  const was = linesOf(part.text);
+  const is = linesOf(now);
+  let same = 0;
+  while (same < was.length && same < is.length && was[same] === is[same]) same++;
+  return part.ranges.filter(([from]) => from <= same).map(([from, to]) => [from, Math.min(to, same)] as [number, number]);
+}
+
+/** Adds [from, to] to ranges of lines read, kept in order and merged. */
+export function addLinesRead(ranges: [number, number][], [from, to]: [number, number]): [number, number][] {
+  const all = [...ranges, [from, to] as [number, number]].sort((a, b) => a[0] - b[0]);
+  const out: [number, number][] = [];
+  for (const r of all) {
+    const prev = out[out.length - 1];
+    if (prev && r[0] <= prev[1] + 1) prev[1] = Math.max(prev[1], r[1]);
+    else out.push([r[0], r[1]]);
+  }
+  return out;
+}
+
+/** The lines of 1 to `total` not in `ranges`, as [first, last] ranges. */
+export function linesUnread(ranges: [number, number][], total: number): [number, number][] {
+  const gaps: [number, number][] = [];
+  let next = 1;
+  for (const [from, to] of ranges) {
+    if (from > next) gaps.push([next, Math.min(from - 1, total)]);
+    next = Math.max(next, to + 1);
+    if (next > total) break;
+  }
+  if (next <= total) gaps.push([next, total]);
+  return gaps.filter(([a, b]) => a <= b);
 }
 
 /**

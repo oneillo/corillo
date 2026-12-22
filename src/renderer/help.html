@@ -302,7 +302,7 @@
   <p class="help-lead">Everyday writing works the way you'd expect. Here are the parts that are good to know.</p>
 
   <h2 id="editing-typing">Typing shortcuts</h2>
-  <p>At the start of a line, type "-&nbsp;" (a hyphen and a space) to start a bulleted list, "1.&nbsp;" for a numbered list, "#&nbsp;" for a heading, or "&gt;&nbsp;" for a quote. At the start of a bulleted item, type "[&nbsp;]&nbsp;" to make it a task with a box. These are Markdown's own marks: <a href="#markdown">Markdown at a glance</a> shows all of them, with the toolbar button or key for each.</p>
+  <p>At the start of a line, type "-&nbsp;" (a hyphen and a space) to start a bulleted list, "1.&nbsp;" for a numbered list, "#&nbsp;" for a heading, or "&gt;&nbsp;" for a quote. At the start of a bulleted item, type "[&nbsp;]&nbsp;" to make it a task with a box. Markdown has no numbered tasks, so Numbered list on a task list takes the boxes off. These are Markdown's own marks: <a href="#markdown">Markdown at a glance</a> shows all of them, with the toolbar button or key for each.</p>
 
   <h2 id="editing-empty-lines">Empty lines</h2>
   <p>Every empty line on the page is a line of the document: it's saved in the file, has its number when line numbers are on, and is an empty line in the Word document too, so the space you see is the space you send. Press Return on an empty line for another, and Backspace to take one away. Words typed on an empty line make it a paragraph, and Markdown needs an empty line under a paragraph, so one appears below it. A quote, a callout or a list item can't hold an empty line: Return on an empty line there moves it out (see <a href="#markdown-quotes">Quotes</a>).</p>
@@ -319,7 +319,7 @@
   <p>A picture from the web that an agent adds through Corillo (in a change, a document it makes, an option in its reply, or a diagram) shows as a box with its address until you click Show picture (or select the box and press Return), so nothing goes to that site without you; after that it shows in that document every time. Copied into another document while it waits, from the page or the Markdown view, it waits there too. Until then, an export leaves it out and says so. When Corillo asks a site for a picture, it sends only the picture's address: no cookies, and nothing about you or Corillo.</p>
 
   <h2 id="editing-footnotes">Footnotes</h2>
-  <p>Choose Insert &gt; Footnote to add one where the cursor is. Footnotes are numbered in the order they appear. Click a footnote's number to go to its note. Deleting the number takes its note away too.</p>
+  <p>Choose Insert &gt; Footnote to add one where the cursor is, or just after the words you've selected. Footnotes are numbered in the order they appear. Click a footnote's number to go to its note; click the number in front of the note to go back to your place in the text. From the keyboard, put the cursor next to the number and press Option-Command-N (Insert &gt; Go to Note), and press it again in the note to go back. Deleting the number takes its note away too.</p>
 
   <h2 id="editing-diagrams">Diagrams</h2>
   <p>Ask your agent for a diagram, such as a flowchart or timeline. Agents write diagrams as text, and Corillo draws them. To change one, ask your agent in a comment or in the chat. To see the diagram's text, click Edit diagram code. If an agent's diagram holds a picture from the web, it's drawn without it, with a box for it above the diagram, until you click Show picture (or press an arrow key from the line next to the diagram, then Return).</p>
@@ -363,7 +363,7 @@
 
   <h2 id="editing-zoom">Zoom</h2>
   <p>Choose View &gt; Zoom In, Zoom Out or Actual Size to make the page bigger or smaller, from 50% to 300%. The toolbar stays the same size. To go back to 100%, click the zoom level in the status bar. Corillo remembers your zoom.</p>
-  <p>Corillo is light or dark as the Mac is. To choose for yourself, whatever the Mac is set to, choose View &gt; Appearance &gt; Light or Dark; Match the Mac goes back to following it. Corillo remembers your choice. Exported Word documents and PDFs are always light.</p>
+  <p>Corillo is light or dark as the Mac is. To choose for yourself, whatever the Mac is set to, choose View &gt; Appearance &gt; Light or Dark; Match the Mac goes back to following it. Corillo remembers your choice. Exported Word documents and PDFs are always light. If Increase contrast is on in System Settings &gt; Accessibility &gt; Display, Corillo's lines and quieter words get stronger too.</p>
   <p>Choose View &gt; Page Width &gt; Wide to let the text use more of the width beside the comments, up to about 100 characters a line so it stays easy to read on a big screen, or Standard for a column like a printed page. Corillo remembers your choice.</p>
   <p>Corillo opens its window where you left it, at the same size. If that screen isn't connected any more, the window opens on the one you have.</p>
 </section>
@@ -509,7 +509,7 @@ flowchart LR
     <div class="md-look ProseMirror"><p>Sales grew 12%.<sup class="footnote-ref" data-label="june" data-number="1"></sup></p><div class="footnote-def" data-label="june" data-number="1">From the June sales report.</div></div>
   </div>
   <p>A label between [^ and ] marks the place in the text. The note is a paragraph that starts with the same label and a colon, usually at the end of the document. Corillo numbers footnotes in the order they appear, whatever their labels.</p>
-  <p class="md-how">In Corillo: <strong>Insert &gt; Footnote</strong> adds one at the cursor and takes you to its note. Click a footnote's number to go to its note.</p>
+  <p class="md-how">In Corillo: <strong>Insert &gt; Footnote</strong> adds one at the cursor and takes you to its note. Click a footnote's number to go to its note, and the note's number to go back.</p>
 
   <h2 id="markdown-lines">Horizontal lines</h2>
   <div class="md-example">
@@ -605,6 +605,7 @@ Prices in \*estimated\* dollars.</pre>
       <tr data-shortcut="menu:format-strike"><td>Strikethrough</td><td><kbd>Shift-Command-X</kbd></td></tr>
       <tr data-shortcut="menu:format-code"><td>Code</td><td><kbd>Command-E</kbd></td></tr>
       <tr data-shortcut="menu:insert-link"><td>Add or change a link</td><td><kbd>Command-K</kbd></td></tr>
+      <tr data-shortcut="menu:footnote-go"><td>Go from a footnote's number to its note, and back</td><td><kbd>Option-Command-N</kbd></td></tr>
       <tr data-shortcut="menu:style-paragraph"><td>Normal text</td><td><kbd>Option-Command-0</kbd></td></tr>
       <tr data-shortcut="menu:style-h1"><td>Heading 1</td><td><kbd>Option-Command-1</kbd></td></tr>
       <tr data-shortcut="menu:style-h2"><td>Heading 2</td><td><kbd>Option-Command-2</kbd></td></tr>
@@ -718,7 +719,7 @@ Prices in \*estimated\* dollars.</pre>
   <p>Before each save, Corillo also reads back what it's about to write, so the file never loses a word you can see on the page. If the file would lose words, Corillo writes that part another way that keeps them; if it can't, it doesn't save, the status bar says "Not saved: the file would have lost words", and a notice at the bottom of the window names the words. Your text is safe in the window and comes back if Corillo closes. Keep typing: each change tries again. Until then the Markdown view doesn't open, so the words can't be lost from there, and closing the document asks first: Cancel keeps it open with your words. To keep a copy as well, select everything on the page, copy it and paste it into another document. If the file changes in the moment after a save (a cloud folder or another app writing it), Corillo shows the new version, as it does for any change made outside it, and never writes over it.</p>
 
   <h2 id="trouble-moved">"Deleted outside Corillo" or "moved to the Trash"</h2>
-  <p>A document renamed or moved while it's open is simply followed, so you'll only see these when the file is gone.</p>
+  <p>A document renamed or moved while it's open is simply followed, so you'll only see these when the file is gone. One exception: a document moved onto another document Corillo knows. That one keeps its place, comments and history and shows the moved text, and the moved one says it was deleted.</p>
   <ul>
     <li><strong>Moved to the Trash.</strong> If everything was saved, Corillo closes the document and says so in a notice at the bottom of the window. Put it back from the Trash within 30 days and open it again, and its comments and history are still there. If you had changes Corillo hadn't saved yet, the document stays open and says it's in the Trash: choose <strong>Save somewhere else…</strong> to keep your changes, or <strong>Close</strong>.</li>
     <li><strong>Deleted outside Corillo</strong> (not to the Trash). Your text is still in the window, since it's the only copy left, and Corillo won't put the file back without asking. Choose <strong>Save it where it was</strong> to put it back, or <strong>Save somewhere else…</strong> to choose a new place.</li>

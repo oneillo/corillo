@@ -80,11 +80,20 @@ export function posAt(index: TextIndex, offset: number, side: "start" | "end"): 
 /** An anchor for text[start, end): the words, a little of the text either side, and where they are. */
 export function anchorIn(text: string, start: number, end: number): Anchor {
   return {
-    quote: text.slice(start, end),
-    prefix: text.slice(Math.max(0, start - CONTEXT), start),
-    suffix: text.slice(end, end + CONTEXT),
+    quote: standAlone(text.slice(start, end)),
+    prefix: standAlone(text.slice(Math.max(0, start - CONTEXT), start)),
+    suffix: standAlone(text.slice(end, end + CONTEXT)),
     offset: start,
   };
+}
+
+/**
+ * A copy of a cut that doesn't point into the text it was cut from. A plain
+ * slice can keep the whole text alive for as long as the anchor is kept, which
+ * is as long as the comment (roadmap Batch 31, F31-11). Works in the window too.
+ */
+function standAlone(s: string): string {
+  return JSON.parse(JSON.stringify(s)) as string;
 }
 
 /** Pass `index` (from textIndex) to anchor many ranges in one document without re-reading its text. */

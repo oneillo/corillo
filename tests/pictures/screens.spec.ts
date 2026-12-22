@@ -682,6 +682,22 @@ const scenes: Record<string, Scene> = {
     await shot(s.page, look, "banner-4-agent-left");
     await quit(s.app);
   },
+
+  // The Mac's Increase contrast (System Settings > Accessibility > Display), as the window is told of it:
+  // the same screen without it and with it, to compare: with it, the quiet lines and soft words step up (roadmap Batch 31, F31-14).
+  async "increase-contrast"(look) {
+    const s = await open(look);
+    await comment(s.page, "four inboxes and two group chats", "Can we say which inboxes?");
+    await comment(s.page, null, "Make the opening friendlier.");
+    await rest(s.page);
+    await shot(s.page, look, "contrast-1-as-usual");
+    await s.page.emulateMedia({ contrast: "more" });
+    const told = await s.page.evaluate(() => matchMedia("(prefers-contrast: more)").matches);
+    if (!told) throw new Error("The window wasn't told of Increase contrast");
+    await rest(s.page);
+    await shot(s.page, look, "contrast-2-increase-contrast");
+    await quit(s.app);
+  },
 };
 
 test.afterEach(async () => {

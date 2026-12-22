@@ -501,3 +501,39 @@ test("in the Markdown view too, the keyboard rests on the card and Escape goes b
   await page.keyboard.press("Escape");
   await expect(source).toBeFocused();
 });
+
+test("after a click on a card's words the keyboard rests on the card, as after Next Comment: typing starts its reply, Escape steps back to the page; a click on Resolve puts it back in the page (roadmap Batch 31, F31-15)", async () => {
+  run = await openText(DOC);
+  const { page } = run;
+  const before = run.text();
+  await comment(page, "old library", "Is it booked?");
+  await comment(page, "two thousand", "Enough for lunch?");
+  await page.locator(`${EDITOR} h1`).click(); // away from the cards
+  await settle(page);
+
+  // A click on the card's words: the card in focus, the keyboard on it, with no focus ring (a click shows none).
+  await card(page, "Is it booked?").locator(".comment-body").first().click();
+  await expect(card(page, "Is it booked?")).toHaveClass(/active/);
+  await expect.poll(() => keyboard(page)).toBe("card: Is it booked?");
+  expect(await card(page, "Is it booked?").evaluate((c) => getComputedStyle(c).outlineStyle)).toBe("none");
+  await page.keyboard.type("hello");
+  await expect(replyBox(page, "Is it booked?")).toHaveValue("hello");
+  expect(run.text()).toBe(before);
+  // Escape: back to the card, now with its ring (the keyboard brought it there); Escape again: back to the page.
+  await page.keyboard.press("Escape");
+  await expect.poll(() => keyboard(page)).toBe("card: Is it booked?");
+  expect(await card(page, "Is it booked?").evaluate((c) => getComputedStyle(c).outlineStyle)).toBe("solid");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => keyboard(page)).toBe("document");
+
+  // Escape straight after a click steps back to the page too.
+  await card(page, "Enough for lunch?").locator(".comment-body").first().click();
+  await expect.poll(() => keyboard(page)).toBe("card: Enough for lunch?");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => keyboard(page)).toBe("document");
+
+  // A click on a card's Resolve tick: the card goes and the keyboard is back in the page, not on nothing.
+  await card(page, "Enough for lunch?").getByRole("button", { name: "Resolve" }).click();
+  await expect(card(page, "Enough for lunch?")).toHaveCount(0);
+  await expect.poll(() => keyboard(page)).toBe("document");
+});

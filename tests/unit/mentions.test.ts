@@ -12,6 +12,7 @@ import {
   mentionChoices,
   namedAgents,
   remember,
+  replacedBy,
   typingAt,
 } from "../../src/core/mentions";
 import { addThread, deleteMessage, directionOf, editMessage, reply, type Author } from "../../src/core/comments";
@@ -75,6 +76,17 @@ describe("the name being typed after @", () => {
     expect(typingAt("ana@exa", 7)).toBeNull();
     expect(typingAt("@Writer\nnext", 12)).toBeNull();
     expect(typingAt("No at sign", 10)).toBeNull();
+  });
+
+  it("a name picked takes the letters after the cursor only when they finish it (roadmap Batch 31, F31-10)", () => {
+    // "@Wr|iter": the rest of the name goes with the pick.
+    expect(replacedBy("Ask @Writer", { start: 4, query: "Wr" }, 7, "Writer")).toBe(11);
+    expect(replacedBy("@claude now", { start: 0, query: "cl" }, 3, "Claude")).toBe(7);
+    // "@|please check": an @ typed just before a word leaves the word.
+    expect(replacedBy("@please check", { start: 0, query: "" }, 1, "Claude")).toBe(1);
+    expect(replacedBy("@Wplease", { start: 0, query: "W" }, 2, "Writer")).toBe(2);
+    // Nothing after the cursor: nothing to take.
+    expect(replacedBy("Hi @Cl", { start: 3, query: "Cl" }, 6, "Claude")).toBe(6);
   });
 });
 

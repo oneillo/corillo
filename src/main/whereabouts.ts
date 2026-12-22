@@ -70,6 +70,22 @@ export function stillOnDisk(id: Identity, near: string): boolean | null {
   }
 }
 
+/**
+ * Whether a document last known at `at` by this identity still holds that
+ * path: its own file isn't somewhere else now (the Trash, another folder).
+ * One replaced there (moved over, the old file gone) still holds it, as does
+ * one Corillo can't tell about. Review of Batch 31, R31-1.
+ */
+export function holdsPlace(id: Identity | undefined, at: string): boolean {
+  if (!id || stillOnDisk(id, at) !== true) return true;
+  try {
+    const now = fs.statSync(at);
+    return now.ino === id.ino && now.dev === id.dev;
+  } catch {
+    return false;
+  }
+}
+
 // Asks the Mac for each file's path by its identity, all in one run.
 const LOOKUP = `function run(argv) {
   ObjC.import("Foundation");

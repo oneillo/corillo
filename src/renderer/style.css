@@ -75,6 +75,8 @@
   --focused-comment-ink: #36505B;
   --accent-tint: #DCE6EA;
   --accent-line: #C3D3DA;
+  /* Under text (selected text, a whole-document comment's chip, the lit table cell): the accent line's colour, kept when Increase contrast darkens the line (R31-2). */
+  --accent-fill: #C3D3DA;
   --on-accent: #FFFFFF;
   /* The comment card in focus: a blue-grey wash, between the page and the accent tint */
   --card-focus: #EBF1F4;
@@ -196,6 +198,7 @@
     --focused-comment-ink: #E3E7E6;
     --accent-tint: #2C3C43;
     --accent-line: #3E535C;
+    --accent-fill: #3E535C;
     --on-accent: #142024;
     --card-focus: #2D3B42;
     --coral-tint: #4A2E25;
@@ -240,6 +243,47 @@
     --menu-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
     --lift-shadow: 0 0 8px rgba(0, 0, 0, 0.75);
     --backdrop: rgba(0, 0, 0, 0.4);
+  }
+}
+
+/* The Mac's Increase contrast (System Settings > Accessibility > Display; roadmap Batch 31, F31-14).
+   The lines left quiet by design (a card's edge, the lines between areas, the dividers, round what
+   floats) take a control's edge, 3 to 1 or more on every surface; the soft words step up towards
+   the ink; the marks' lines and the line under a card under the pointer a step. Nothing else
+   changes, and with the setting off nothing here applies. A page going to paper keeps its look. */
+@media (prefers-contrast: more) {
+  :root:not(.on-paper) {
+    --chrome-line: #758484;
+    --float-edge: #758484;
+    --card-line: #758484;
+    --divider: #758484;
+    --hover-line: #4F6D7A;
+    --accent-line: #7E98A3;
+    --ink-soft: #3E4950;
+    --line-number: #4F5A62;
+    --muted: #7F8A90;
+    --coral-line: #B05A3D;
+    --change-mark-line: #46729E;
+    --diff-added-line: #5B8462;
+    --warn-line: #B8664A;
+  }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root:not(.on-paper) {
+    --chrome-line: #808C94;
+    --float-edge: #808C94;
+    --card-line: #808C94;
+    --divider: #808C94;
+    --hover-line: #A9C6D3;
+    --accent-line: #5E7B88;
+    --ink-soft: #C8D0D4;
+    --line-number: #AEB8BD;
+    --muted: #7A858B;
+    --coral-line: #CF8A72;
+    --change-mark-line: #8AACCB;
+    --change-box-line: #8AACCB;
+    --diff-added-line: #8AB291;
+    --warn-line: #A86F59;
   }
 }
 
@@ -313,7 +357,7 @@ button.primary:disabled, .comment-button.primary-small:disabled { border-color: 
 ::placeholder { color: var(--ink-soft); opacity: 1; }
 input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 /* Selected text: soft blue-grey, not the Mac's bright highlight. */
-::selection { background: var(--accent-line); }
+::selection { background: var(--accent-fill); }
 
 /* Tabs ------------------------------------------------------------------------- */
 
@@ -1514,7 +1558,7 @@ body.line-numbers .split { --source-left: 52px; }
   background: var(--comment-mark-active);
   color: var(--ink);
 }
-.comment-card.active .comment-whole { background: var(--accent-line); color: var(--ink); }
+.comment-card.active .comment-whole { background: var(--accent-fill); color: var(--ink); }
 /* A resolved card, shown: quieter, with a dashed edge, no fill, and its words in the soft ink. */
 .comment-card.resolved { border-style: dashed; background: transparent; }
 .comment-card.resolved .comment-body, .comment-card.resolved .comment-author { color: var(--ink-soft); }
@@ -1540,7 +1584,8 @@ body.line-numbers .split { --source-left: 52px; }
 .card-new[hidden] { display: none; }
 /* The keyboard rests on the card (Next Comment): the focus ring says typing goes to its reply, not the page.
    Only the keyboard puts it there (a click doesn't), and Option and Command keep browsers from showing it by themselves. */
-.comment-card:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The keyboard resting on a card shows the ring; a card a click rested it on shows none, as any click. */
+.comment-card:focus:not(.clicked) { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .comment-head { display: flex; align-items: flex-start; gap: var(--space-8); margin-bottom: var(--space-8); }
 /* The top right corner: the first comment's "⋯", then Resolve (Done, Reopen) in the very corner,
@@ -2396,8 +2441,9 @@ body.help { flex-direction: row; background: var(--page); }
 /* In a table written as Markdown text, the cell the cursor is in gets a light
    highlight and its row a fainter one: in the formatted view, and in the
    Markdown view (drawn on a layer behind the text, like Find's matches). */
-.md-table-row { background: var(--accent-tint); }
-.md-table-cell { border-radius: 2px; background: var(--accent-line); }
+.md-table-row, ::highlight(md-table-row) { background-color: var(--accent-tint); }
+.md-table-cell { border-radius: 2px; background: var(--accent-fill); }
+::highlight(md-table-cell) { background-color: var(--accent-fill); }
 .split { position: relative; background: var(--page); }
 .cell-marks {
   position: absolute;

@@ -197,6 +197,24 @@ test("Markdown text pastes formatted", async () => {
   await run.app.close();
 });
 
+test("Markdown pasted with a line break inside a paragraph keeps the lines apart, as the file would (F31-4)", async () => {
+  const run = await openText("Intro.\n");
+  await cursorAtEnd(run.page, "Intro.");
+  await run.page.keyboard.press("Enter");
+  await paste(run.page, { "text/plain": "**Team**\nAna Rivera\nMarcus Lee\n\n- Budget\n- Hiring\n" });
+  await expectFile(run, "Intro.\n\n**Team**\nAna Rivera\nMarcus Lee\n\n- Budget\n- Hiring\n");
+  // After a heading too; a code block's lines stay as they were.
+  await cursorAtEnd(run.page, "Hiring", "li");
+  await run.page.keyboard.press("Enter");
+  await run.page.keyboard.press("Enter");
+  await paste(run.page, { "text/plain": "## Who\n\nAna Rivera\nMarcus Lee[^1]\n\n```\nline one\nline two\n```\n\n[^1]: A note.\n" });
+  await expectFile(
+    run,
+    "Intro.\n\n**Team**\nAna Rivera\nMarcus Lee\n\n- Budget\n- Hiring\n\n## Who\n\nAna Rivera\nMarcus Lee[^1]\n\n```\nline one\nline two\n```\n\n[^1]: A note.\n",
+  );
+  await run.app.close();
+});
+
 test("Markdown copied from a code editor pastes formatted, not as styled code", async () => {
   const run = await openText("");
   const text = "# Notes\n\nSome *emphasis* here.";

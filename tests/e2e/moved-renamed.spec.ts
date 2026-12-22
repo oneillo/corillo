@@ -11,7 +11,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { ONE_SCALE, openText, cursorAtEnd, captureClipboard, clickMenu, expectFile, openFromFinder, settle, tabState, launch } from "./helpers";
+import { ONE_SCALE, openAlso, openText, cursorAtEnd, captureClipboard, clickMenu, expectFile, openFromFinder, settle, tabState, launch } from "./helpers";
 import { AgentSession } from "./agent-session";
 
 const BANNER = ".doc:not([hidden]) .banner";
@@ -374,6 +374,30 @@ test("a document moved to another drive while open, then opened from there, come
   await typeAfter(run.page, "A plan with enough words to know it by.", " More.");
   await expect.poll(() => readFileSync(moved, "utf8")).toBe("A plan with enough words to know it by. More.\n");
   expect(existsSync(run.file)).toBe(false);
+  await run.app.close();
+});
+
+// F31-2 (his call D9): a file moved over another open document's file. The path wins.
+test("a document moved over another open document's file: one tab on that file, which takes the new text and keeps its comments; the moved one says it was deleted", async () => {
+  const run = await openText("The plan, with weeks of comments.\n");
+  await comment(run, "Keep it short.");
+  const draft = await openAlso(run, "draft.md", "A newer draft.\n");
+  await expect.poll(async () => (await tabState(run.page)).active).toBe("draft.md");
+  renameSync(draft, run.file); // as an agent's mv or Finder's Replace would
+  // The draft's tab doesn't follow its file: it says it was deleted, and keeps its name.
+  await expect(run.page.locator(BANNER)).toContainText("deleted outside Corillo");
+  expect((await tabState(run.page)).names).toEqual(["proposal.md", "draft.md"]);
+  // The plan's tab, at that path, takes the new text and keeps its comment.
+  await run.page.locator(".tab", { hasText: "proposal" }).click();
+  await expect(run.page.locator(".doc:not([hidden]) .page.editor")).toContainText("A newer draft.");
+  await expect(card(run.page, "Keep it short.")).toBeVisible();
+  expect((await tabState(run.page)).names).toEqual(["proposal.md", "draft.md"]);
+  // The draft can still be saved to its old name, as any deleted document can.
+  await run.page.locator(".tab", { hasText: "draft" }).click();
+  await run.page.getByRole("button", { name: "Save it where it was" }).click();
+  await expect.poll(() => existsSync(draft) && readFileSync(draft, "utf8")).toBe("A newer draft.\n");
+  await expect(run.page.locator(BANNER)).toBeHidden();
+  expect(readFileSync(run.file, "utf8")).toBe("A newer draft.\n");
   await run.app.close();
 });
 

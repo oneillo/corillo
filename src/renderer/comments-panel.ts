@@ -395,7 +395,10 @@ export class DocComments extends CardKeyboard {
     // The keyboard rested on a card (Next Comment) and has moved on: a click on the card goes back to doing what it did.
     this.el.addEventListener("focusout", (e) => {
       const card = e.target;
-      if (card instanceof HTMLElement && card.classList.contains("comment-card")) card.removeAttribute("tabindex");
+      if (card instanceof HTMLElement && card.classList.contains("comment-card")) {
+        card.removeAttribute("tabindex");
+        card.classList.remove("clicked");
+      }
     });
     // A resolved comment's card Find closed on goes once the keyboard leaves it.
     this.el.addEventListener("focusout", () => queueMicrotask(() => !this.finder.holdsFound && this.letGoFound()));
@@ -1306,7 +1309,7 @@ export class DocComments extends CardKeyboard {
           this.focusItem(after);
           this.keyboardTo(after);
         } else this.host.focusDocument();
-      }
+      } else if (lost && !byKeys) this.focusPage(); // a click on its tick: back to the page, not on nothing (roadmap Batch 31, F31-15)
       justDone({
         owner: this,
         // Back open, in focus, its words and its card in sight, as Next Comment would show it.

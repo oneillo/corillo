@@ -902,7 +902,7 @@ const SHADING = "a shading behind words: WCAG gives it no ratio; the words on it
  * reason given. Together they cover the states no scene draws: under the pointer, while pressed, every agent's colour.
  */
 export const PAGE_PAIRS: { what: string; kind: "word" | "edge" | "graphic" | "mark"; ink: string; on: string[]; need: number; why?: string }[] = [
-  { what: "selected words", kind: "word", ink: "--ink", on: ["--accent-line"], need: 4.5 },
+  { what: "selected words, a whole-document comment's chip, the lit table cell", kind: "word", ink: "--ink", on: ["--accent-fill"], need: 4.5 },
   { what: "the page's words", kind: "word", ink: "--ink", on: ["--page", "--comment-mark", "--comment-mark-active", "--change-mark", "--diff-added", "--find-tint", "--find-current", "--highlight-mark", "--raw", ...CALLOUTS], need: 4.5 },
   { what: "headings' ink", kind: "word", ink: "--accent-ink", on: ["--page", "--comment-mark", "--change-mark", "--diff-added"], need: 4.5 },
   { what: "headings and links in the comment in focus (in dark they take the ink)", kind: "word", ink: "--focused-comment-ink", on: ["--comment-mark-active"], need: 4.5 },

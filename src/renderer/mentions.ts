@@ -18,6 +18,7 @@ import {
   findTags,
   mentionChoices,
   namedAgents,
+  replacedBy,
   typingAt,
   type Choice,
   type KnownAgent,
@@ -514,8 +515,7 @@ export class MentionField {
     const typing = this.typing;
     if (!typing) return;
     const text = input.value;
-    let end = input.selectionStart;
-    while (end < text.length && /[\p{L}\p{N}_]/u.test(text[end])) end++; // the rest of a word the cursor was in
+    const end = replacedBy(text, typing, input.selectionStart, choice.name); // the rest of the name the cursor was in
     const space = end < text.length && /\s/.test(text[end]);
     input.focus();
     input.setSelectionRange(typing.start, end);

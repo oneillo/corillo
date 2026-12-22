@@ -584,9 +584,9 @@ describe("taking turns", () => {
       await service.closed(path.basename(p, ".md"), p);
     }
     // Which comments it started is kept as long as it's on the document, on the 20 closed last (B6-R07).
-    expect(service.sizes()).toEqual({ sessions: 1, lastRead: 0, seen: 0, started: 20, pointed: 0, ended: 20, rounds: 0, roster: 20, announced: 0, waiting: 0, links: 0, passAnchors: 0, listening: 0 });
+    expect(service.sizes()).toEqual({ sessions: 1, lastRead: 0, partRead: 0, seen: 0, started: 20, pointed: 0, ended: 20, rounds: 0, roster: 20, announced: 0, waiting: 0, links: 0, passAnchors: 0, listening: 0 });
     await claude.end();
-    expect(service.sizes()).toEqual({ sessions: 0, lastRead: 0, seen: 0, started: 0, pointed: 0, ended: 0, rounds: 0, roster: 0, announced: 0, waiting: 0, links: 0, passAnchors: 0, listening: 0 });
+    expect(service.sizes()).toEqual({ sessions: 0, lastRead: 0, partRead: 0, seen: 0, started: 0, pointed: 0, ended: 0, rounds: 0, roster: 0, announced: 0, waiting: 0, links: 0, passAnchors: 0, listening: 0 });
   });
 
   // Roadmap Batch 6, second round (the footing agent's long-session check): an agent still connected stays on a
@@ -775,7 +775,9 @@ describe("editing through Corillo", () => {
     corillo.files.set(PLAN, `${corillo.files.get(PLAN)!}${added}\n`);
     const refused = await claude.fails("replace_document", { path: PLAN, text: "# Mine\n" });
     expect(refused.length).toBeLessThan(5_000);
-    expect(refused).toContain("has changed since you last read it. Read it again (read_document)");
+    // It was given only the outline and start of this long document, so that comes first (F31-1); it says how to read the rest.
+    expect(refused).toContain("you've been given only part of plan.md");
+    expect(refused).toContain("read the rest with read_document's from_line and to_line");
   });
 
   // A16-2: an edit the file refused counted the other app's change as read, so a whole-text replace then wrote over it.

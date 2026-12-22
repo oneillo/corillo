@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import type { Node } from "prosemirror-model";
 import { parseMarkdown, serializeMarkdown } from "../../src/core/markdown";
-import { normaliseHref, setStyle, toggleCodeBlock, toggleQuote } from "../../src/renderer/commands";
+import { normaliseHref, setStyle, toggleCodeBlock, toggleList, toggleQuote } from "../../src/renderer/commands";
+import { schema } from "../../src/core/schema";
 import { footnotePlugin } from "../../src/renderer/footnotes";
 
 /** Where some text starts in the document. */
@@ -217,5 +218,86 @@ describe("a task's first line given a heading or made code (roadmap Batch 18, R1
     expect(setStyle("paragraph")(task, () => undefined)).toBe(false);
     const after = run(stateOf("- # Title here\n", "Title"), setStyle("paragraph"));
     expect(roundTrip(after)).toBe("- Title here\n");
+  });
+});
+
+/** The command run: the state after, or null if it was refused (greyed out). */
+function tried(state: EditorState, command: (s: EditorState, d?: (tr: Transaction) => void) => boolean): EditorState | null {
+  let next: EditorState | null = null;
+  if (!command(state, (tr) => (next = state.apply(tr)))) return null;
+  return next;
+}
+
+describe("Numbered list on a task list (roadmap Batch 31, F31-6)", () => {
+  // Markdown has no numbered task: "1. [ ] Call Ana" reads back as Markdown text. So the boxes go, as for a heading.
+  it("takes the boxes off, and the file reads back as the numbered list the page shows", () => {
+    const after = tried(stateOf("- [ ] Call Ana\n- [x] Book the room\n", "Call"), toggleList(schema.nodes.ordered_list))!;
+    const file = markdownOf(after);
+    expect(file).toBe("1. Call Ana\n2. Book the room\n");
+    expect(parseMarkdown(file).doc.eq(after.doc)).toBe(true);
+  });
+
+  it("a task list inside another list's item: only that list, and the outer list stays a list", () => {
+    const after = tried(stateOf("- Agenda\n  - [ ] Call Ana\n- [ ] Other task\n", "Call"), toggleList(schema.nodes.ordered_list))!;
+    const file = markdownOf(after);
+    expect(file).toBe("- Agenda\n  1. Call Ana\n- [ ] Other task\n");
+    expect(parseMarkdown(file).doc.firstChild!.type.name).toBe("bullet_list");
+  });
+
+  it("Bulleted list on a numbered list stays as it was: nothing to take off", () => {
+    const after = tried(stateOf("1. One\n2. Two\n", "One"), toggleList(schema.nodes.bullet_list))!;
+    expect(markdownOf(after)).toBe("- One\n- Two\n");
+  });
+});
+
+describe("Quote, a list or a style in a footnote's note (roadmap Batch 31, F31-7)", () => {
+  // The file can't hold "> [^1]: A note." as a note: refused there, as in a table's cell.
+  const inNote = () => stateOf("Body with a note[^1].\n\n[^1]: A note.\n", "note.");
+  const n = schema.nodes;
+
+  it("Quote, Bulleted list, Numbered list, Normal text and the headings are greyed out", () => {
+    for (const command of [toggleQuote, toggleList(n.bullet_list), toggleList(n.ordered_list), setStyle("paragraph"), setStyle("h1"), setStyle("h2")]) {
+      expect(command(inNote())).toBe(false);
+    }
+  });
+
+  it("also with a selection that runs from the text into the note", () => {
+    const state = stateOf("Body with a note[^1].\n\n[^1]: A note.\n", "Body", "A note");
+    expect(toggleQuote(state)).toBe(false);
+    expect(toggleList(n.bullet_list)(state)).toBe(false);
+    expect(setStyle("h2")(state)).toBe(false);
+  });
+
+  it("still work in the text around it", () => {
+    const state = stateOf("Body with a note[^1].\n\n[^1]: A note.\n", "Body");
+    expect(markdownOf(tried(state, toggleQuote)!)).toBe("> Body with a note[^1].\n\n[^1]: A note.\n");
+    expect(markdownOf(tried(state, setStyle("h2"))!)).toBe("## Body with a note[^1].\n\n[^1]: A note.\n");
+  });
+});
+
+describe("Normal text or a heading chosen in a code block (roadmap Batch 31, F31-8)", () => {
+  const CODE = "```\nfirst line\nsecond line\nthird line\n```\n";
+  const lines = (state: EditorState) => state.doc.textBetween(0, state.doc.content.size, "\n").split("\n");
+
+  it("Normal text keeps each line as its own paragraph, as the Code block button does", () => {
+    const after = tried(stateOf(CODE, "second"), setStyle("paragraph"))!;
+    expect(lines(after)).toEqual(["first line", "second line", "third line"]);
+    expect(after.doc.childCount).toBe(3);
+    expect(markdownOf(after)).toBe(markdownOf(press(stateOf(CODE, "second")).state));
+  });
+
+  it("a heading: each line its own paragraph, and the line the cursor was on the heading", () => {
+    const after = tried(stateOf(CODE, "second"), setStyle("h2"))!;
+    expect(markdownOf(after)).toBe("first line\nsecond line\nthird line\n".replace("second line", "## second line").replace(/\n(?!$)/g, "\n\n"));
+  });
+
+  it("with the whole block selected, every line takes the heading", () => {
+    const after = tried(stateOf(CODE, "first", "third line"), setStyle("h3"))!;
+    expect(markdownOf(after)).toBe("### first line\n\n### second line\n\n### third line\n");
+  });
+
+  it("Undo-sized: one step, and nothing else in the document changes", () => {
+    const after = tried(stateOf("Before.\n\n" + CODE + "\nAfter.\n", "second"), setStyle("paragraph"))!;
+    expect(markdownOf(after)).toBe("Before.\n\nfirst line\n\nsecond line\n\nthird line\n\nAfter.\n");
   });
 });

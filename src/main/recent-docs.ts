@@ -10,7 +10,7 @@ import { shownName } from "../core/doc-names";
 import type { AgentInfo } from "../renderer/comment-format";
 import { homeDir } from "./agent-tools";
 import { readText } from "./files";
-import type { OpenDoc } from "./doc-on-disk";
+import { tabAt, type OpenDoc } from "./doc-on-disk";
 import { readStandings, type Standing } from "./doc-standing";
 import { within } from "./open-tabs";
 import { readRecentCards, START_SCREEN_CARDS, type RecentCard } from "./recent-cards";
@@ -22,7 +22,7 @@ export interface RecentHost {
   docs: Map<string, OpenDoc>;
   /** Where the list is kept (recent.json in the data folder). */
   file: RecentStore;
-  store: Pick<DocumentStore, "knownAt" | "moved" | "isDocument" | "peek" | "onFoundMoved">;
+  store: Pick<DocumentStore, "knownAt" | "moved" | "otherAt" | "isDocument" | "peek" | "onFoundMoved">;
   /** The agents on a document, for its card. */
   agentsOn(storeId: string): AgentInfo[];
   /** The Mac's own list of recent documents (Electron's app.addRecentDocument). */
@@ -184,6 +184,8 @@ export function setUpRecent(host: RecentHost): RecentDocs {
       items.forEach(({ was, k }, i) => {
         const to = went[i];
         if (!to || !recent.all().includes(was)) return;
+        // Moved over another document Corillo knows: the path wins, and this one counts as gone (F31-2).
+        if (tabAt(to, undefined, docs.values()) || store.otherAt(to, k.id)) return;
         store.moved(k.id, to);
         recent.moved(was, to);
         found.set(was, to);

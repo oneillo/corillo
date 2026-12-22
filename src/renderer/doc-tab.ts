@@ -14,7 +14,7 @@ import { history, undo, redo, closeHistory } from "prosemirror-history";
 import { baseKeymap, chainCommands, exitCode } from "prosemirror-commands";
 import { liftListItem, sinkListItem } from "prosemirror-schema-list";
 import { splitItem, taskInputRule, tasksPlugin } from "./tasks";
-import { inputRules, wrappingInputRule, textblockTypeInputRule, undoInputRule } from "prosemirror-inputrules";
+import { InputRule, inputRules, wrappingInputRule, textblockTypeInputRule, undoInputRule } from "prosemirror-inputrules";
 import { dropCursor } from "prosemirror-dropcursor";
 import { gapCursor } from "prosemirror-gapcursor";
 import { schema } from "../core/schema";
@@ -80,11 +80,21 @@ const hardBreak = chainCommands(exitCode, (state, dispatch) => {
   return true;
 });
 
+// In a footnote's note, "# ", "> " and "```" stay as typed: a note can't be a
+// heading, a quote or code, as the buttons are greyed out there (review of
+// Batch 31, R31-6). Coming first, it keeps the rules below from acting.
+const plainInNote = new InputRule(
+  /^(?:#{1,4}\s|\s*>\s|```)$/,
+  (state, match, start, end) => (state.doc.resolve(start).parent.type === n.footnote_def ? state.tr.insertText(match[0], start, end) : null),
+  { undoable: false },
+);
+
 // Typing Markdown shortcuts at the start of a line formats it, as Word does
 // with "1. " and "- ".
 const markdownShortcuts = () =>
   inputRules({
     rules: [
+      plainInNote,
       textblockTypeInputRule(/^(#{1,4})\s$/, n.heading, (m) => ({ level: m[1].length })),
       wrappingInputRule(/^\s*([-+*])\s$/, n.bullet_list, (m) => ({ bullet: m[1] })),
       wrappingInputRule(

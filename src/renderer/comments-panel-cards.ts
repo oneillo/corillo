@@ -376,8 +376,11 @@ export abstract class CommentCards {
     });
     // Clicking anywhere on a comment puts it in focus and brings its words
     // into sight (the top of the document, for one with no words in it). The
-    // keyboard stays where the click put it: a box, a button.
+    // keyboard stays where the click put it: a box, a button. A click on the
+    // card's words, which take no keyboard, rests it on the card, as Next
+    // Comment does (roadmap Batch 31, F31-15), without the focus ring.
     root.addEventListener("click", (e) => {
+      const lost = !document.activeElement || document.activeElement === document.body;
       this.host.settle();
       this.read(threadId); // read, even if it was already in focus
       // The card clicked stays under the pointer as the one that was in focus goes compact,
@@ -386,6 +389,11 @@ export abstract class CommentCards {
       this.revealCard(threadId);
       // What it said before brings its own place into sight (revealBefore), not the comment's words.
       if (!onBeforeToggle(e)) this.revealText(threadId);
+      if (lost && root.isConnected && (!document.activeElement || document.activeElement === document.body)) {
+        root.tabIndex = -1;
+        root.classList.add("clicked");
+        root.focus({ preventScroll: true });
+      }
     });
     return card;
   }

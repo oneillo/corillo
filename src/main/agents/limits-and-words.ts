@@ -74,5 +74,5 @@ export function spliceRefused(lost: string[]): string {
   const what = words.length
     ? `Corillo would also have taken out words outside the text you asked to find: ${named}`
     : "Corillo would also have changed the text around what you asked to find";
-  return `Nothing was changed: ${what}. That's a fault in Corillo, not in your edit. Make the change with replace_document instead (read_document first, so you start from the latest text), and tell the person in the chat.`;
+  return `Nothing was changed: ${what}. That's a fault in Corillo, not in your edit. Make the change with replace_document instead (read_document first, so you start from the latest text; a long document must be read all through, by from_line and to_line), and tell the person in the chat.`;
 }

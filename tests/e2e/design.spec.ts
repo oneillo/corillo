@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { copyFileSync, mkdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { AgentSession } from "./agent-session";
-import { focusSeen, measure, pagePairs, palette, type Pair } from "./contrast";
+import { contrast as hexContrast, focusSeen, measure, pagePairs, palette, type Pair } from "./contrast";
 import { clickMenu, openAlso, openText, selectText } from "./helpers";
 
 const DOC = `# A shared help desk
@@ -443,6 +443,55 @@ test("in dark, every surface stands apart from what's around it, what you click 
   apart("a recent document's card and the start screen", recent.fill, (await at("#empty")).fill, 1.15);
   apart("a recent document's card's edge", recent.edge!, (await at("#empty")).fill, 3);
   await run.app.close();
+});
+
+// Roadmap Batch 31, F31-14: the Mac's Increase contrast (System Settings > Accessibility > Display). With it on, the
+// lines left quiet by design (a card's edge, the lines between areas, the dividers) reach a control's 3 to 1, the soft
+// words step up towards the ink, and the marks' lines a step; with it off, the colours are as they always were.
+test("with the Mac's Increase contrast on, the quiet lines reach 3 to 1, soft words and marks' lines step up, card edges included, in light and dark; off, nothing changes (roadmap Batch 31, F31-14)", async () => {
+  const run = await openText(DOC);
+  const { page } = run;
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await addComment(page, "Comments welcome", "Which Friday?");
+    await addComment(page, "Proposal", "Settled, thanks.");
+    const as = { light: { "--card-line": "#D2D8D7", "--chrome-line": "#D2D8D7", "--divider": "#E3E7E6", "--ink-soft": "#55606A" }, dark: { "--card-line": "#353D42", "--chrome-line": "#4A545A", "--divider": "#3A444A", "--ink-soft": "#A3AEB4" } };
+    const short: string[] = [];
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme, contrast: "no-preference" });
+      const off = await palette(page);
+      for (const [name, value] of Object.entries(as[scheme])) expect(off[name]?.toUpperCase(), `${scheme}, off: ${name}`).toBe(value);
+      await page.emulateMedia({ colorScheme: scheme, contrast: "more" });
+      expect(await page.evaluate(() => matchMedia("(prefers-contrast: more)").matches)).toBe(true);
+      const on = await palette(page);
+      const surfaces = ["--chrome", "--ground", "--panel", "--page", "--side", "--float", "--card-focus"];
+      for (const line of ["--card-line", "--chrome-line", "--divider", "--float-edge"]) {
+        for (const surface of surfaces) {
+          const ratio = hexContrast(on[line], on[surface]);
+          if (ratio < 3) short.push(`${scheme}: ${line} ${on[line]} on ${surface} ${on[surface]} ${ratio.toFixed(2)} (needs 3)`);
+        }
+      }
+      for (const surface of ["--panel", "--page", "--side", "--float"]) {
+        const ratio = hexContrast(on["--ink-soft"], on[surface]);
+        if (ratio < 7) short.push(`${scheme}: --ink-soft ${on["--ink-soft"]} on ${surface} ${ratio.toFixed(2)} (needs 7)`);
+      }
+      // Selected text, a whole-document comment's chip and the lit table cell keep their ink at 4.5 (review of Batch 31, R31-2).
+      const under = hexContrast(on["--ink"], on["--accent-fill"]);
+      if (!(under >= 4.5)) short.push(`${scheme}: --ink on --accent-fill ${on["--accent-fill"]} ${under.toFixed(2)} (needs 4.5)`);
+      for (const line of ["--coral-line", "--change-mark-line", "--diff-added-line", "--warn-line"]) {
+        if (hexContrast(on[line], on["--page"]) <= hexContrast(off[line], off["--page"])) short.push(`${scheme}: ${line} is no stronger on the page (${off[line]} to ${on[line]})`);
+      }
+      // On screen: every word and edge meets its contrast, a comment card's own edge included.
+      await page.mouse.move(2, 2);
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      for (const p of (await measure(page)).pairs) {
+        if (p.ratio < p.need) short.push(`${scheme}, on screen: ${p.kind} ${p.part} ${p.what} "${p.words}" ${p.ink} on ${p.behind} ${p.ratio} (needs ${p.need})`);
+      }
+    }
+    expect(short).toEqual([]);
+  } finally {
+    await run.app.close();
+  }
 });
 
 // Roadmap Batch 11, F-5: a document back from Claude shows on its tab as plainly as one Claude is working on, and

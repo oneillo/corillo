@@ -74,7 +74,7 @@ interface DiskHost {
   docs: Map<string, OpenDoc>;
   send(channel: string, ...args: unknown[]): void;
   notice(text: string, detail: string, docId?: string): void;
-  store: Pick<VersionHistory, "idFor" | "created" | "saved" | "moved" | "noticedMissing" | "markEveryWebPictureWaits">;
+  store: Pick<VersionHistory, "idFor" | "created" | "saved" | "moved" | "otherAt" | "noticedMissing" | "markEveryWebPictureWaits">;
   recovery: Pick<RecoveryStore, "clear">;
   historyHooks: Pick<typeof History.historyHooks, "saved" | "overwriting" | "outside">;
   replaceRecent(oldPath: string, newPath: string): void;
@@ -163,6 +163,7 @@ export function watchFile(doc: OpenDoc): void {
           lookFor(doc); // renamed, moved, in the Trash, or deleted? Never re-created unasked.
           return;
         }
+        if (doc.missing && anotherTabsFile(doc)) return; // another document renamed onto its name: not this one back (R31-1)
         noteIdentity(doc); // another app may have saved it as a new file
         if (doc.missing) {
           doc.missing = false;
@@ -220,13 +221,15 @@ async function whereDidItGo(doc: OpenDoc): Promise<void> {
     const went = onDisk && id ? (await whereNow([id]))[0] : null;
     if (!docs.has(doc.id) || fs.existsSync(doc.filePath)) return;
     const reached = went && asReached(went, doc.filePath);
-    if (reached && !inTrash(went) && !putAway(reached, doc.filePath)) {
+    const known = reached ? knownThere(doc, reached) : false;
+    if (reached && !inTrash(went) && !putAway(reached, doc.filePath) && !known) {
       follow(doc, reached);
       return;
     }
     doc.missing = true;
     if (reached && !inTrash(went)) {
-      // Put away by a program (a sync tool's cache, a temporary folder): deleted, as far as the person can see.
+      // Put away by a program (a sync tool's cache, a temporary folder), or moved over another document Corillo knows
+      // (the path wins: that one takes the text as a change from outside, F31-2): deleted, as far as the person can see.
       keepRecords(doc, () => store.noticedMissing(doc.storeId));
       send("doc:missing", doc.id, "deleted" satisfies MissingKind);
       return;
@@ -242,6 +245,42 @@ async function whereDidItGo(doc: OpenDoc): Promise<void> {
   } finally {
     doc.looking = undefined;
   }
+}
+
+/**
+ * Another document is known at `to`: open in a tab there (not one showing
+ * its file deleted), or with records that answer to it (R31-1). A file moved over it isn't followed (roadmap Batch 31,
+ * F31-2, his call D9): one file is one tab, and its comments and history stay.
+ * Records that can't be read don't stop the follow, as before.
+ */
+function knownThere(doc: OpenDoc, to: string): boolean {
+  if (tabAt(to, doc)) return true;
+  try {
+    return store.otherAt(to, doc.storeId);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * An open tab, other than `except`, that holds this path: one not showing its
+ * file deleted or in the Trash (R31-1).
+ */
+export function tabAt(to: string, except?: OpenDoc, open: Iterable<OpenDoc> = docs.values()): boolean {
+  for (const other of open) if (other !== except && other.filePath === to && !other.missing) return true;
+  return false;
+}
+
+/** The file now at a missing document's path is another open document's (renamed onto its name), not its own come back. */
+function anotherTabsFile(doc: OpenDoc): boolean {
+  let now: fs.Stats;
+  try {
+    now = fs.statSync(doc.filePath);
+  } catch {
+    return false;
+  }
+  for (const other of docs.values()) if (other !== doc && other.identity?.ino === now.ino && other.identity.dev === now.dev) return true;
+  return false;
 }
 
 /**
@@ -302,7 +341,7 @@ export function follow(doc: OpenDoc, to: string): void {
 export function recheckOpen(): void {
   for (const doc of docs.values()) {
     if (!fs.existsSync(doc.filePath)) lookFor(doc);
-    else if (doc.missing) {
+    else if (doc.missing && !anotherTabsFile(doc)) {
       doc.missing = false;
       noteIdentity(doc);
       watchFile(doc);

@@ -16,7 +16,7 @@ import { schema } from "../core/schema";
 import type { CorilloApi, MenuShortcut, MenuState } from "../preload/preload";
 import * as cmd from "./commands";
 import type { DocTab } from "./doc-tab";
-import { insertFootnote } from "./footnotes";
+import { goBetweenNoteAndNumber, inFootnote, insertFootnote } from "./footnotes";
 import type { HistoryUi } from "./history";
 import { canInsertPicture } from "./images";
 import type { ReviewStatus } from "./review";
@@ -51,6 +51,7 @@ const t = tableCommands;
 const EDITS: Record<string, { run: Command; on?: (s: EditorState) => boolean }> = {
   "insert-table": { run: cmd.insertTable },
   "insert-footnote": { run: insertFootnote },
+  "footnote-go": { run: goBetweenNoteAndNumber },
   "insert-line": { run: cmd.insertHorizontalLine },
   "style-paragraph": { run: cmd.setStyle("paragraph"), on: (s) => cmd.currentStyle(s) === "paragraph" },
   "style-h1": { run: cmd.setStyle("h1"), on: (s) => cmd.currentStyle(s) === "h1" },
@@ -144,6 +145,7 @@ export function setUpWindowMenus(host: MenusHost): WindowMenus {
     for (const id of ["style-paragraph", "style-h1", "style-h2", "style-h3", "style-h4"]) enabled[id] = canStyle;
     enabled["insert-picture"] = !!state && canInsertPicture(state);
     enabled["insert-link"] = !!state && cmd.canLink(state);
+    labels["footnote-go"] = state && inFootnote(state) ? "Go Back to Text" : "Go to Note";
     // The person can comment in either view, and while an agent edits, but not on an old version.
     enabled["comment-add"] = !!tab && (!history.isViewing(tab) || history.status(tab).changes); // Show changes too (roadmap Batch 25, item 1)
 

@@ -100,6 +100,7 @@ for (const [how, edit] of [
     await selectText(page, "costs are");
     await page.keyboard.press("ArrowLeft");
     for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowRight");
+    await settle(page); // the editor reads the moved cursor a moment after the key
     await page.keyboard.type("s");
   }],
   ["the same word typed over", async (page: Page) => {
@@ -108,6 +109,7 @@ for (const [how, edit] of [
     await page.keyboard.press("Shift+ArrowLeft");
     await page.keyboard.press("Shift+ArrowLeft");
     await page.keyboard.press("Shift+ArrowLeft");
+    await settle(page); // as above
     await page.keyboard.type("expenses");
   }],
 ] as const) {

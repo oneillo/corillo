@@ -18,10 +18,33 @@ import { diagramPictures, webPicturesOf, webPicturesOfText, WAIT_CALL } from "..
 import type { DocTab } from "./doc-tab";
 import { asStepOfItsOwn } from "./undo-resolve";
 
-/** Markdown text as the HTML the editor reads, its links kept by the same rule as rich text's (clean-html.ts). */
+/**
+ * Markdown text as the HTML the editor reads, its links kept by the same rule
+ * as rich text's (clean-html.ts). A single line break inside a paragraph is
+ * kept, as when the file is opened (roadmap Batch 31, F31-4): it's written as
+ * a line break marked the way Corillo's own copy marks one, which
+ * linesFromClipboard (copy.ts) reads back as the paragraph's line break. The
+ * pasted HTML's spacing is tidied, so a bare one would become a space.
+ */
 export function markdownToHTML(text: string): string {
   const div = document.createElement("div");
   div.append(DOMSerializer.fromSchema(schema).serializeFragment(parseMarkdown(text).doc.content));
+  const walker = document.createTreeWalker(div, NodeFilter.SHOW_TEXT);
+  const broken: Text[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.nodeValue!.includes("\n") && !node.parentElement!.closest("pre")) broken.push(node as Text);
+  }
+  for (const node of broken) {
+    const parts = node.nodeValue!.split("\n");
+    node.replaceWith(
+      ...parts.flatMap((part, i) => {
+        if (i === 0) return [part];
+        const br = document.createElement("br");
+        br.dataset.markup = "\n";
+        return [br, part];
+      }),
+    );
+  }
   for (const a of div.querySelectorAll("a[href]")) {
     const written = a.getAttribute("href")!;
     if (written.startsWith("#")) continue; // a heading in the document it's pasted into

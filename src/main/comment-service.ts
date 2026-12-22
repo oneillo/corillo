@@ -84,8 +84,9 @@ export class CommentService {
 
   /** `announce` is false only when comments moved with the person's typing. */
   private commit(storeId: string, threads: Thread[], announce = true): void {
-    this.cache.set(storeId, threads);
+    // Written first: if the write fails, nothing here says it was kept (roadmap Batch 31, F31-9).
     this.store.writeComments(storeId, threads);
+    this.cache.set(storeId, threads);
     if (announce) this.changed(storeId, threads);
   }
 
@@ -180,8 +181,8 @@ export class CommentService {
   }
 
   private commitNotes(storeId: string, notes: PassNote[]): void {
-    this.notesCache.set(storeId, notes);
     this.store.writeNotes(storeId, notes);
+    this.notesCache.set(storeId, notes);
     this.notesChanged(storeId, notes);
   }
 

@@ -159,6 +159,7 @@ const TESTED: Record<string, string> = {
   "insert-table": "menus.spec.ts",
   "insert-picture": "menus.spec.ts",
   "insert-footnote": "menus.spec.ts",
+  "footnote-go": "editing.spec.ts",
   "insert-line": "menus.spec.ts",
   "insert-link": "menus.spec.ts",
   "style-menu": "menus.spec.ts",

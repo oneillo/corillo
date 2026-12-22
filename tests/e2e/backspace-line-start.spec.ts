@@ -111,6 +111,7 @@ test("Backspace at the start of a Shift-Return line or a line of code joins it t
 
   await selectText(page, "One.");
   await page.keyboard.press("ArrowRight");
+  await settle(page); // the editor reads the moved cursor a moment after the key; keys sent with no gap replaced "One."
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.type("Two.");
   await expectFile(run, "One.\\\nTwo.\n\n```\nlet a = 1;let b = 2;\n```\n");

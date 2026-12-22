@@ -99,7 +99,7 @@ const LAYOUTS: Record<string, Layout> = {
 // Every shortcut the window handles: those with Command, Control or Option.
 const SHORTCUTS = [
   "CmdOrCtrl+N", "CmdOrCtrl+O", "CmdOrCtrl+W", "CmdOrCtrl+Shift+W", "CmdOrCtrl+Alt+C", "CmdOrCtrl+/", "Ctrl+Cmd+M", "Ctrl+Cmd+C",
-  "Ctrl+Cmd+H", "Ctrl+Cmd+O", "CmdOrCtrl+Alt+M", "CmdOrCtrl+K", "CmdOrCtrl+Alt+0", "CmdOrCtrl+Alt+1", "CmdOrCtrl+Alt+2", "CmdOrCtrl+Alt+3",
+  "Ctrl+Cmd+H", "Ctrl+Cmd+O", "CmdOrCtrl+Alt+M", "CmdOrCtrl+Alt+N", "CmdOrCtrl+K", "CmdOrCtrl+Alt+0", "CmdOrCtrl+Alt+1", "CmdOrCtrl+Alt+2", "CmdOrCtrl+Alt+3",
   "CmdOrCtrl+Alt+4", "CmdOrCtrl+B", "CmdOrCtrl+I", "CmdOrCtrl+Shift+X", "CmdOrCtrl+E", "CmdOrCtrl+Shift+8", "CmdOrCtrl+Shift+7",
   "CmdOrCtrl+Alt+Down", "CmdOrCtrl+Alt+Up", "CmdOrCtrl+Alt+R", "CmdOrCtrl+Alt+Enter", "CmdOrCtrl+Shift+D", "Ctrl+Cmd+T", "Ctrl+Cmd+R", "Ctrl+Tab", "Ctrl+Shift+Tab", "Ctrl+Shift+Cmd+Left", "Ctrl+Shift+Cmd+Right", "CmdOrCtrl+0",
   "CmdOrCtrl+=", "CmdOrCtrl+Plus", "CmdOrCtrl+-", "CmdOrCtrl+Shift+V", "CmdOrCtrl+F", "CmdOrCtrl+Alt+F", "CmdOrCtrl+G", "CmdOrCtrl+Shift+G",

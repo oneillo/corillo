@@ -222,6 +222,32 @@ test("Up and Down move in the list, Return or Tab picks, a click picks, and Esca
   await expect(list(page)).toBeVisible();
 });
 
+test("an @ typed just before a word, and a name picked for it, leaves the word; inside a name, the pick finishes it (roadmap Batch 31, F31-10)", async () => {
+  run = await openText(DOC);
+  const { page } = run;
+  await agentsOnDoc(run);
+  await startComment(page, "two people");
+  const box = newBox(page);
+  await page.keyboard.type("please check the number");
+  await page.keyboard.press("Meta+ArrowLeft"); // back to the start of the line, to direct it
+  await settle(page);
+  await page.keyboard.type("@");
+  await expect(list(page)).toBeVisible();
+  await page.keyboard.press("Enter"); // the first name in the list: Claude
+  await expect(box).toHaveValue("@Claude please check the number");
+  expect(await drawnTags(page)).toEqual(["@Claude"]);
+
+  // The cursor in the middle of a name being typed: the pick takes the rest of it.
+  await page.keyboard.press("Meta+a");
+  await page.keyboard.type("Ask @Wter now");
+  for (let i = 0; i < "ter now".length; i++) await page.keyboard.press("ArrowLeft");
+  await settle(page);
+  await page.keyboard.type("ri"); // "@Wri|ter"
+  await expect(list(page)).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(box).toHaveValue("Ask @Writer now");
+});
+
 test("picking a name directs the comment at that agent, shown as a tag; deleting the tag takes the direction away", async () => {
   run = await openText(DOC);
   const { page } = run;

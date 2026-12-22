@@ -22,7 +22,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { gunzip } from "node:zlib";
 import type { PassNote, Thread } from "../core/comments";
-import { changingPlaces, inTrash, placeAvailable, stillOnDisk, thereNow, whereNow, type Identity } from "./whereabouts";
+import { changingPlaces, holdsPlace, inTrash, placeAvailable, stillOnDisk, thereNow, whereNow, type Identity } from "./whereabouts";
 
 /** How long a document's file can be gone before what Corillo keeps for it is cleared. */
 export const GONE_DAYS = 30;
@@ -55,6 +55,9 @@ export type SetAsideKind = "comments" | "notes" | "settings" | "history";
 const fingerprint = (text: string) => createHash("sha256").update(text).digest("base64url").slice(0, 22);
 /** Text worth knowing a document by: not empty or only spaces, which many files share. */
 const telling = (text: string | undefined): text is string => !!text && /\S/.test(text);
+/** Another document than `id` answers to this path, and its own file wasn't taken somewhere else (see otherAt). */
+const taken = (index: Index, filePath: string, id: string) =>
+  Object.entries(index).some(([other, e]) => other !== id && e.path === filePath && !e.missing && holdsPlace(e, filePath));
 const sameName = (a: string, b: string) => path.basename(a).toLowerCase() === path.basename(b).toLowerCase();
 const codeOf = (err: unknown) => (err as NodeJS.ErrnoException | null)?.code;
 
@@ -415,6 +418,18 @@ export class DocumentStore {
     this.saved(id, newPath);
   }
 
+  /**
+   * Whether a document other than `id` answers to this path (one whose file
+   * Corillo hasn't noticed gone, and isn't now somewhere else: in the Trash,
+   * or moved away, R31-1). A file moved there outside Corillo isn't
+   * followed: the path wins, and the moved document counts as deleted
+   * (roadmap Batch 31, F31-2). Corillo's own Save As and Rename don't ask:
+   * the person chose the place, so the one there before lets go of it.
+   */
+  otherAt(filePath: string, id: string): boolean {
+    return taken(this.readIndex(), filePath, id);
+  }
+
   /** The file as Corillo last knew it: where, and its identity on disk. */
   lastKnown(id: string): { path: string; ino: number; dev: number } | null {
     const e = this.readIndex()[id];
@@ -534,7 +549,9 @@ export class DocumentStore {
         changed = changed || state === "here";
         continue;
       }
-      if (state === "ask" && went && !inTrash(went)) {
+      // Gone where another document is known: the path wins, and this one counts as gone (F31-2).
+      if (state === "ask" && went && !inTrash(went) && !taken(index, went, id)) {
+        this.release(index, went, id); // one that was there and went (to the Trash, say) lets go of it (R31-1)
         index[id] = { ...cur, path: went };
         delete index[id].missing;
         changed = true;

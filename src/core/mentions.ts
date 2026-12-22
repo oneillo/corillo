@@ -109,6 +109,17 @@ export function fits(name: string, query: string): boolean {
 }
 
 /**
+ * Where a picked name's replacement ends: the letters right after the cursor go
+ * with it only when what's typed plus them still fits the name ("@Wr|iter"),
+ * never when the @ was typed just before a word ("@|please" keeps "please").
+ */
+export function replacedBy(text: string, typing: { start: number; query: string }, caret: number, name: string): number {
+  let end = caret;
+  while (end < text.length && /[\p{L}\p{N}_]/u.test(text[end])) end++;
+  return end > caret && fits(name, typing.query + text.slice(caret, end)) ? end : caret;
+}
+
+/**
  * What the list offers, each name once: the agents connected to Corillo right
  * now first (this document's own first, its default agent at the top), then
  * the agents that aren't, most recently seen first, then any other agent this

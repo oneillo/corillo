@@ -6,6 +6,7 @@
 //   the same words: in a table, in the same cell.
 // All offsets here are in the text as the Markdown view shows it (lines end
 // with "\n" only, no byte-order mark).
+import MarkdownIt from "markdown-it";
 import type { Node } from "prosemirror-model";
 import { TableMap } from "prosemirror-tables";
 import { offsetAt, posAt, textIndex } from "./anchors";
@@ -113,19 +114,38 @@ export function tableSpotAt(text: string, offset: number): TableSpot | null {
 // How far ahead a shown character may be in the Markdown (past a link's address, say).
 const REACH = 400;
 
+// A character written as a reference: &quot; &amp; &#39; &#x26; &copy;
+const REFERENCE = /&(?:#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[A-Za-z][A-Za-z0-9]{1,31});/y;
+const { unescapeAll } = new MarkdownIt("zero").utils;
+
 /**
  * For each character shown, where it is in the Markdown, or -1. Shown text
  * comes in the same order as its Markdown, which only adds signs (**, [, a
  * link's address, list markers), so each character is looked for a little
  * further on. Pictures and footnote markers (shown as one place) aren't matched.
+ * A character the Markdown writes as a reference (`&quot;` shown as `"`) is
+ * matched to the reference's last character, whichever comes first, the
+ * reference or the character written plainly, so the place after it is after
+ * the reference (roadmap Batch 31, F31-5; before, it was matched to the next
+ * plain `"`, past the words between).
  */
 export function align(shown: string, markdown: string): Int32Array {
   const map = new Int32Array(shown.length).fill(-1);
   let s = 0;
+  let amp = markdown.indexOf("&"); // the next "&" at or after s, kept so text without any costs one search
   for (let v = 0; v < shown.length; v++) {
     const ch = shown[v];
     if (ch === PICTURE_STAND_IN) continue;
-    const found = markdown.indexOf(ch === " " ? " " : ch, s);
+    let found = markdown.indexOf(ch, s);
+    if (amp >= 0 && amp < s) amp = markdown.indexOf("&", s);
+    for (let a = amp; a >= 0 && a - s <= REACH && (found < 0 || a <= found); a = markdown.indexOf("&", a + 1)) {
+      REFERENCE.lastIndex = a;
+      const ref = REFERENCE.exec(markdown);
+      if (ref && unescapeAll(ref[0]) === ch) {
+        found = a + ref[0].length - 1;
+        break;
+      }
+    }
     if (found < 0 || found - s > REACH) continue;
     map[v] = found;
     s = found + 1;

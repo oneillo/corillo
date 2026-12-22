@@ -86,7 +86,7 @@ import {
   waitStopped,
 } from "./limits-and-words";
 import { checkNotLong } from "./file-checks";
-import { LONG, characterArg, count, lineArg, outlineAndStart, paragraphsAt, sendsChanges, someLines } from "./long-documents";
+import { LONG, addLinesRead, characterArg, count, lineArg, linesOf, linesUnread, outlineAndStart, paragraphsAt, sendsChanges, someLinesRead, stillRead } from "./long-documents";
 import { copyLinks, followEdit, groupEdits, inFileForm, linesChanged, type EditGroup } from "./follow-edits";
 
 import { anchorForQuote, commentLines, namedIn, type LineOf } from "./finding-words";
@@ -151,6 +151,7 @@ export class AgentService {
       client: client.name ?? "",
       settled: false,
       lastRead: new Map(),
+      partRead: new Map(),
       seen: new Map(),
       started: new Map(),
       ended: new Map(),
@@ -228,6 +229,7 @@ export class AgentService {
       // What each agent keeps for reading it cheaply goes with the tab: read again, it's read whole.
       for (const session of this.sessions.values()) {
         session.lastRead.delete(storeId);
+        session.partRead.delete(storeId);
         session.seen.delete(storeId);
         session.pointed.delete(storeId);
         // Which comments it started stays for as long as it's kept on the document (B6-R07).
@@ -524,10 +526,11 @@ export class AgentService {
 
   /** How much the service keeps, for the leak checks. */
   sizes(): Record<string, number> {
-    const out = { sessions: this.sessions.size, lastRead: 0, seen: 0, started: 0, pointed: 0, ended: 0, rounds: 0 };
+    const out = { sessions: this.sessions.size, lastRead: 0, partRead: 0, seen: 0, started: 0, pointed: 0, ended: 0, rounds: 0 };
     for (const s of this.sessions.values()) {
       out.rounds += s.rounds.size;
       out.lastRead += s.lastRead.size;
+      out.partRead += s.partRead.size;
       out.seen += s.seen.size;
       out.started += s.started.size;
       out.pointed += s.pointed.size;
@@ -1067,8 +1070,15 @@ export class AgentService {
       }
     }
     const all = `The whole text of ${looked.label} follows.\n\n${text}`;
-    if (text.length <= LONG && all.length <= room) return { text: all, changes: false };
-    return { text: outlineAndStart(looked.label, text, "read_document", "", more, room), changes: false };
+    if (text.length <= LONG && all.length <= room) {
+      call.session.partRead.delete(looked.doc.storeId);
+      return { text: all, changes: false };
+    }
+    // Only part of it is given: until the agent reads the rest by lines, it can't replace the whole (F31-1).
+    let shown = 0;
+    const given = outlineAndStart(looked.label, text, "read_document", "", (n, left) => ((shown = n), more?.(n, left) ?? ""), room);
+    call.session.partRead.set(looked.doc.storeId, { ranges: shown > 0 ? [[1, shown]] : [], text });
+    return { text: given, changes: false };
   }
 
   // The tools ---------------------------------------------------------------------------------
@@ -1206,6 +1216,7 @@ export class AgentService {
     this.host.forYou?.(looked.doc.storeId, looked.member.name);
     const rule = this.pointToNotes(call, looked) ? ` ${this.throughCorillo(looked.label)}` : "";
     call.session.lastRead.set(looked.doc.storeId, args.text);
+    call.session.partRead.delete(looked.doc.storeId);
     return `Created ${filePath} and opened it in Corillo, in a background tab. ${this.ready(call)}${this.nameNote(looked, call.session)}${rule}`;
   }
 
@@ -1218,10 +1229,40 @@ export class AgentService {
     const to = lineArg(args.to_line, "to_line");
     const at = characterArg(args);
     const { text, note } = await this.latest(looked.doc);
+    if (from === undefined && to === undefined) return this.textFor(call, looked, text, args.whole === true) + note + this.news(call, looked);
     // Part of it, by lines: it leaves the last read as it was, so the next read still says what changed since.
-    const body =
-      from !== undefined || to !== undefined ? someLines(looked.label, text, from ?? 1, to, looked.label, at) : this.textFor(call, looked, text, args.whole === true);
-    return body + note + this.news(call, looked);
+    const some = someLinesRead(looked.label, text, from ?? 1, to, looked.label, at);
+    this.linesRead(call, looked, text, some);
+    return some.text + note + this.news(call, looked);
+  }
+
+  /**
+   * Lines an agent read by from_line and to_line count towards the whole of a
+   * document it was given only part of; once it has read them all, it may
+   * replace the whole text. Counted by line number in the text as each read
+   * finds it; when the text has changed since (an edit, the person's or
+   * another app's), only the lines above the first change still count (R31-3).
+   */
+  private linesRead(call: Call, looked: Looked, text: string, some: ReturnType<typeof someLinesRead>): void {
+    const key = looked.doc.storeId;
+    const part = call.session.partRead.get(key);
+    if (!part || (!some.read && !some.line)) return;
+    let now = stillRead(part, text);
+    let mark = part.text === text ? part.mark : undefined;
+    if (some.line) {
+      // A long line counts once every part of it, from its start, was given (R31-5).
+      const { n, at, upto, length } = some.line;
+      const sofar = mark?.line === n ? mark.upto : 0;
+      if (at === 1 || sofar >= at - 1) {
+        if (upto >= length) {
+          now = addLinesRead(now, [n, n]);
+          mark = undefined;
+        } else mark = { line: n, upto: Math.max(upto, sofar) };
+      }
+    }
+    if (some.read) now = addLinesRead(now, some.read);
+    if (linesUnread(now, linesOf(text).length).length === 0) call.session.partRead.delete(key);
+    else call.session.partRead.set(key, { ranges: now, text, ...(mark ? { mark } : {}) });
   }
 
   private listComments(call: Call, args: Record<string, unknown>): string {
@@ -1706,6 +1747,16 @@ export class AgentService {
     if (last === undefined) {
       throw new AgentError(`Read ${looked.label} first (read_document), so you replace the latest version. Nothing was changed.`);
     }
+    // Given only its outline and start, the agent would replace what it hasn't seen (F31-1). A version brought back isn't the agent's text.
+    const part = from === undefined ? call.session.partRead.get(looked.doc.storeId) : undefined;
+    if (part) {
+      pass.editFailed = true;
+      const gaps = linesUnread(stillRead(part, current), linesOf(current).length).slice(0, 3);
+      const which = gaps.map(([a, b]) => (a === b ? `line ${a}` : `from line ${a} to line ${b}`)).join(", ");
+      throw new AgentError(
+        `Nothing was changed: you've been given only part of ${looked.label}, so replacing its whole text would lose the rest. Change it with edit_document, or first read the rest with read_document's from_line and to_line${which ? ` (not read yet: ${which})` : ""}.`,
+      );
+    }
     if (last !== current) {
       pass.editFailed = true;
       const c = catchUp(last, current);
@@ -1726,6 +1777,9 @@ export class AgentService {
     this.host.coming?.(looked.doc, text);
     this.linkAndWrite(pass, looked, current, text, [{ markdown: text, owners }]);
     call.session.lastRead.set(looked.doc.storeId, text);
+    // A version brought back is text the agent hasn't seen: if long, none of it counts as read (R31-4).
+    if (from === undefined) call.session.partRead.delete(looked.doc.storeId);
+    else if (text.length > LONG) call.session.partRead.set(looked.doc.storeId, { ranges: [], text });
     const tied = this.linkNote(looked, owners);
     const what = from !== undefined ? `brought back version ${from} of ${looked.label}` : `replaced the whole text of ${looked.label}`;
     return `Done: ${what} (${linesChanged(current, text)})${tied.note}.${tied.reminder}${this.news(call, looked)}`;
